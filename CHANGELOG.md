@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.14.0 - 11 December 2026 (Find files: instant search of every file and folder name)
+
+- **New page: Find files** (sidebar, under Your PC). It works like the program *Everything*. Type part of a name and the results appear as you type, across C: and the registered external drive while it is connected. Every word must match. There are filters for wildcards (`*.pdf`), extensions (`ext:jpg;png`), size (`size:>1GB`), date (`modified:7d`), folder (`in:Downloads`), whole path (a word with `\`), files or folders only, `"exact words"` and `!leave out`. You can sort by name, largest, newest or folder, and the sort covers all matches, not only the rows shown. The page has **Open** (asks first for programs and scripts), **Open containing folder** and **Copy path**. It never deletes, moves or renames anything; a test checks the page source.
+- **How it works** (new `Engine\FileIndex.ps1`, compiled C#):
+  - **Build:** the names are read with `FindFirstFileEx`, using the basic info level and large fetch, on a background thread. A full read of C: (499,000 items) takes 4–8 s, or up to about 15 s on a cold disk.
+  - **Index file:** the result is saved as `Logs\Index\FileIndex.bin` (about 28 MB). It is written under a temporary name and then moved into place. Loading it takes 0.1 s, so the page is usable at once.
+  - **Search:** runs in memory and takes 10–250 ms. Wildcard searches check their longest plain part first.
+  - **Live changes:** Windows' folder-change notifications (FileSystemWatcher) feed an overlay that every search merges in, so new, changed, renamed and deleted files appear within seconds. A new or moved folder asks for a quiet background refresh (at most every 10 minutes). If Windows reports more changes than it could follow, the refresh comes after 2 minutes.
+  - **Links:** junctions and symbolic links are listed but not followed.
+- **Protected folders with administrator rights, only when you ask.** About 100 folders on C: (other users' folders, parts of Windows and ProgramData) cannot be read without administrator rights. **Index protected folders too...** runs the new `Engine\Build-FileIndex.ps1` elevated, with one UAC prompt. That script only accepts drive roots and writes only to `Logs\Index\FileIndex.bin`. Later normal refreshes carry the protected folders' contents forward from the previous index instead of dropping them. There is deliberately no elevated scheduled task or service: the scripts live in a folder your normal account can change, so a silent elevated job would let anything that edits them run as administrator.
+- **Tests: 442 in total (27 new)**, in `Tests\FileIndex.Tests.ps1`:
+  - build on a test tree, every filter, sorting, the row limit and plain errors for bad filters;
+  - junctions not followed; save/load round trip, a file that is not an index refused, background build and load jobs;
+  - carry-forward of an unreadable folder, also across two refreshes;
+  - the overlay (new, changed, deleted file and folder; a rebuild request that arrives after a rebuild started is kept);
+  - the watcher against real file changes; the elevated script's path and root guards; no delete or move code on the page.
+
+  The smoke test searches a small index of the app folder through the real page. With `-FreshInstall` it builds the real C: index into the temporary profile: 8 s, saved, and a new file was found live without a rebuild.
+
 ## 1.13.1 - 11 December 2026 (already installed? the app tells you and offers what to do)
 
 - **Fixed: installing a program you already have showed "Failed".** Installing `e2eSoft.iVCam`, which was already on the PC, ended in a red *Failed: install* page with advice about "Programs with updates". winget had found the program, tried an upgrade, found nothing newer and returned 0x8A15002B. The install now reads the installed version back and reports *Already installed: iVCam 7.4.0 ... Nothing was installed or changed*, saved in the install record (`AlreadyInstalled.json`). If the version cannot be read back, it still fails, as before.

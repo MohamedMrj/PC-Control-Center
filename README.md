@@ -2,7 +2,7 @@
 
 Personal Windows 11 storage, software and project management. It has a native Windows Forms dashboard over PowerShell 5.1 engines. There is no service, no web server, no Node/Python dependency and no database.
 
-**Version:** 1.13.1. **User guide:** [Docs/Handbook.md](Docs/Handbook.md), also in the app's **Help** tab (F1).
+**Version:** 1.14.0. **User guide:** [Docs/Handbook.md](Docs/Handbook.md), also in the app's **Help** tab (F1).
 
 ## Run
 On the first start, a short setup window asks a few questions (all optional, all changeable in Settings). It appears only on a fresh install.
@@ -41,6 +41,7 @@ None to install. The app uses components that ship with Windows 11 (Windows Powe
 - Audits: `Logs\Audits`, about 8 MB per full audit. Settings → **Tidy old storage checks** keeps the 10 newest, the first and named ones.
 - Archive records: `Archives\`, one small manifest plus one file list per archived project.
 - Project scan cache: `Logs\Projects\ProjectIndex.json`.
+- File name index for Find files: `Logs\Index\FileIndex.bin`, about 28 MB for half a million files and folders (names, sizes and dates only). It is created the first time you open Find files and can be deleted at any time; it is rebuilt on the next visit. While Find files has been used, the app takes about 150 MB more memory.
 
 ## Remove or recreate
 

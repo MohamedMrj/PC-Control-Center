@@ -1,6 +1,6 @@
 # PC management handbook
 
-Personal reference • Windows 11 • PC Control Center 1.13.1 • 11 December 2026
+Personal reference • Windows 11 • PC Control Center 1.14.0 • 11 December 2026
 
 Your setup is intended to make storage predictable, not to eliminate every Windows-managed file. Use this handbook whenever installing an application, creating a project, reclaiming space, or checking where files went. Keep it on C: so it is available without the external drive. This handbook ships with PC Control Center (`App\Docs\Handbook.md`) and is shown in its **Help** tab; it is updated together with the application, so the button guide always matches the installed version. Press **F1** on any dashboard tab to open the matching section.
 
@@ -82,7 +82,7 @@ Launch it with the desktop shortcut **PC Control Center - Local**. Since 1.4.1 i
 
 ### Finding your way around
 
-The **sidebar** on the left opens each page. It shows the everyday pages by default, in three groups: **Overview** (Home), **Your PC** (Storage, Clean up, Projects, Apps, Packages), **Tools** (Scripts, Wi-Fi, Startup) and **Help and settings** (Help, Settings). The pages for power users (History, Developer, Dev tools, System and Activity) are hidden until you click **Show advanced pages** at the bottom of the sidebar (or tick the same option in Settings). The choice is remembered. Activity is always reachable from **Show details** in the status bar. Each page shows its title and a one-line explanation at the top, with **Refresh** and **Help (F1)** on the right. **Dark mode** / **Light mode** at the bottom of the sidebar switches the theme. Your choice is remembered.
+The **sidebar** on the left opens each page. It shows the everyday pages by default, in three groups: **Overview** (Home), **Your PC** (Storage, Find files, Clean up, Projects, Apps, Packages), **Tools** (Scripts, Wi-Fi, Startup) and **Help and settings** (Help, Settings). The pages for power users (History, Developer, Dev tools, System and Activity) are hidden until you click **Show advanced pages** at the bottom of the sidebar (or tick the same option in Settings). The choice is remembered. Activity is always reachable from **Show details** in the status bar. Each page shows its title and a one-line explanation at the top, with **Refresh** and **Help (F1)** on the right. **Dark mode** / **Light mode** at the bottom of the sidebar switches the theme. Your choice is remembered.
 
 The **status bar** at the bottom shows what is happening. While an operation runs, it shows a moving progress bar, the latest step (for example *Copied 500 of 2000 files*), **Show details** (opens Activity) and **Cancel**. When it finishes, it shows *Done* (green), *Failed* (red) or *Cancelled*. If something fails while you are on another page, a message asks whether to show the details: failures are never silent.
 
@@ -139,6 +139,39 @@ Run a storage check before and after a major installation or cleanup. A complete
 The **Show** menu also provides Largest folders, Largest files, Cache locations, Folder changes, Application changes, Installed applications, Scan issues and Drive history. Use Filter to search folder names or paths.
 
 Example: to find Python-related usage, choose Cache locations or Largest folders and filter `Python` or `Development`. For old installers, use Largest files and filter `.zip`, `.exe`, or `.msi`. A large file is not necessarily unnecessary.
+
+### Find files
+
+Finds any file or folder on your PC by name, instantly, like the program *Everything*. Type part of a name: results appear as you type, and every word you type must match. **Double-click** a result (or select it and press **Enter**) to open it. Nothing on this page deletes, moves or renames anything.
+
+**The first time** you open the page, it reads every file and folder name on C: (and on the registered external drive while it is connected). This runs in the background and usually takes under a minute; you can keep using the app. After that the page starts instantly from the saved index, refreshes it quietly in the background, and follows changes live while the app is open: new, renamed and deleted files show up within seconds. The bar under the tips shows how many items are indexed, when the index was last read, and whether live updates are on.
+
+| Button | What it does |
+|---|---|
+| Open | Opens the selected file with its program, or the selected folder. For programs and scripts (.exe, .bat, .ps1, .msi, shortcuts and similar) it asks first, because opening them runs them |
+| Open containing folder | Opens the folder that holds the item, with the item selected |
+| Copy path | Copies the full path to the clipboard |
+| Refresh index | Reads all names again now (a few seconds). Normally not needed |
+| Index protected folders too... | Some folders (other users' folders, parts of Windows and ProgramData) can only be read with administrator rights, so their files are missing. This scans once with administrator rights: Windows asks for permission, and the scan only reads names, sizes and dates. Later normal refreshes keep what this scan found in those folders. Run it again now and then to bring them up to date |
+
+**Show** files and folders, files only or folders only. **Sort by** name, largest first, newest first or folder; clicking a column heading does the same. Only the first 1,000 matches are listed; the line above the list says how many there are in total, so add a word to narrow it down.
+
+| Type | Finds |
+|---|---|
+| `invoice 2024` | Names that contain both *invoice* and *2024* |
+| `"tax return"` | Names with the exact words *tax return* |
+| `*.pdf`, `report?.docx` | Wildcards: `*` is any text, `?` is one character |
+| `ext:jpg;png` | Files with one of these extensions |
+| `size:>1GB`, `size:<10KB` | Files by size (KB, MB, GB; also `>=`, `<=`) |
+| `modified:7d`, `modified:24h`, `modified:today` | Changed in the last 7 days, 24 hours, or today (also `2w`) |
+| `in:Downloads`, `path:Projects` | Only inside folders whose path contains that text |
+| `Users\me\Documents` | A word with `\` matches the whole path |
+| `file:`, `folder:` | Only files, or only folders |
+| `!backup` | Leaves out names containing *backup* |
+
+Example: `ext:mp4 size:>500MB` lists big videos; `modified:today in:Downloads` lists what you downloaded today.
+
+The index is saved at `Logs\Index\FileIndex.bin` (about 30 MB for half a million items). It contains names, sizes and dates only, never file contents. While the page has been used, the app uses about 150 MB more memory. Folder links (junctions) are not followed, so nothing is listed twice.
 
 ### Audit history
 

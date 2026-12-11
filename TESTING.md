@@ -16,6 +16,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Syste
 
   It then closes itself. Add `-Screenshots <folder>` to save a PNG of every page in the light and dark themes, and review them after UI changes. RichTextBox content (Help text) does not appear in these screenshots; the smoke output checks it instead.
 
+v1.14.0 result: **442 tests passed; smoke test passed, also with `-FreshInstall`** (11 December 2026). New: `Tests\FileIndex.Tests.ps1` (build, query syntax, save/load, carry-forward of unreadable folders, overlay, watcher, the elevated script's guards, no delete code on the page). The smoke test searches through the real page. With `-FreshInstall` it also builds the real C: index into the temporary profile (8 s, 499,463 items) and finds a new file live. Real machine: `Build-FileIndex.ps1` run without elevation into a scratch folder (3.6 s, 28 MB). Not yet done by hand: **Index protected folders too...** with the real UAC prompt.
+
 v1.13.1 result: **415 tests passed; smoke test passed** (11 December 2026). New: `winget list` parsing, the already-installed outcome of Install-Tracked against a fake winget (the iVCam case), and `Check-Installed.ps1`. Real machine (read-only): the check reported `e2eSoft.iVCam` installed at 7.4.0 with no newer version, and `VideoLAN.VLC` as not installed. **Not run:** clicking Install for an installed program in the running dashboard, and the Update / Uninstall buttons of the "Already installed" window.
 
 v1.13.0 result: **407 tests passed; smoke test passed** (11 December 2026). New: search parsing and `Search-Apps.ps1` against a fake winget, multi-entry `Startup-Action.ps1` refusals, the duplicate group filter, and source rules for the new actions; the smoke test builds the startup spec from this PC's live list (7 entries, read-only), opens a search result window with fake rows (Install enabled on a good row, disabled on a shortened ID) and checks that no clean-up runs without its preview. Real-machine (read-only): `Search-Apps.ps1` against the real winget for "firefox" parsed 338 rows, all with installable IDs. **Not run:** turning a real startup entry off and on from the result, a real install from search, and real clean-ups through the new tick lists (the clean-up engines are unchanged apart from the duplicate group filter; the confirmation windows were not clicked by automation).
@@ -78,6 +80,7 @@ The test project and its archive were deleted afterwards. Physically unplugging 
 | Storage check retention (1.5.0) | newest 10 and the baseline kept, named checks kept, fresh unfinished checks kept, non-check folders ignored, refuses paths outside the folder |
 | Junk clean-up (1.5.0) | only the user Temp folder allowed, preview deletes nothing, age limit, read-only files, files in use skipped, junctions neither followed nor removed |
 | Grid sorting (1.5.0) | size labels sort by their numeric tag, numbers sort numerically, text falls back |
+| Find files (1.14.0) | every query filter, sort and row limit, junctions not followed, save/load and damaged files, background jobs, carry-forward of unreadable folders, live overlay and real watcher events, elevated script guards |
 | Preflight blockers | unregistered or mismatched drive, links in non-excluded dependencies, dot/space names, destination path length |
 
 ## Manual checks still required

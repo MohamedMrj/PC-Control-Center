@@ -26,6 +26,8 @@
 | `Engine\Check-Installed.ps1` | Worker entry run before every install (1.13.1): read-only `winget list --id <ID> --exact` (`Get-WingetInstalledInfo`), writes `Installed.json`. The dashboard then confirms the install, or shows "Already installed" with Update / Show in list / Uninstall |
 | `Engine\Search-Apps.ps1` | Worker entry for Apps, Search: read-only `winget search` in the winget source, writes `SearchResults.json` with exact ids for the result's Install... and Details |
 | `Engine\StartupManager.ps1`, `Engine\Startup-Action.ps1` | Startup entries (Run keys, Startup folders) and their StartupApproved flag. `Startup-Action.ps1` turns one entry (`-Scope -Kind -Name`) or several (`-Entry 'Scope|Kind|Name',...`) off or on and verifies each |
+| `Engine\FileIndex.ps1` | Find files (1.14.0), compiled C# in namespace `PCC`: `FileSearchIndex` (build with FindFirstFileEx, carry-forward of unreadable folders, binary save/load, in-memory search with the query syntax), `IndexJob` (background build or load), `IndexOverlay` (live changes, thread-safe) and `IndexWatcher` (FileSystemWatcher per root). `Get-FileIndexPath`, `Get-FileIndexRoots` |
+| `Engine\Build-FileIndex.ps1` | Separate-process index build, used elevated by **Index protected folders too...**: drive roots only, output only `Logs\Index\FileIndex.bin` |
 | `Engine\Help.ps1` | Parses `Docs\Handbook.md` into sections and commands; maps tabs to topics |
 | `Engine\Audit-PC.ps1` | Read-only storage audit (full, or `-LocalOnly` for C: only) |
 | `Engine\Cleanup-PC.ps1` | Guarded deletion of one regeneratable dependency folder |
@@ -52,6 +54,22 @@ click change -> window closes -> Run(ids): confirmation (exact commands) -> ONE 
 1.13.0 adds three sources of action specs. Apps search runs `Engine\Search-Apps.ps1`, which writes `SearchResults.json` (`ConvertFrom-WingetSearchText`, columns by position from the header). The Startup programs builder (`Get-StartupActionSpec`) reads the live list with `Get-StartupEntries` when the result opens, so the rows show the current state; the catalog script itself stays read-only. The clean-up previews (junk, dev caches, duplicates) call `Show-ActionResult` from their success handler and keep the preview in `$script:junkPlan`, `$script:devCachePlan` or `$script:dupScan` until it is used once. Chosen duplicate groups are written to `ChosenGroups.txt` next to the scan result (`-HashesFile`), because hundreds of ids do not fit on a command line.
 
 `ResultView.ps1` stays a pure text-to-HTML renderer; actions never read display text. Catalog scripts save rows with `Save-CatalogResult` (Run-Script passes `-ResultFolder`); `$script:resultActionBuilders` in the dashboard maps a catalog id to its builder. Open actions go through `Open-WindowsTool`, a fixed list.
+
+## Find files (1.14.0)
+
+```
+first visit: IndexJob.StartLoad(FileIndex.bin) --done--> search at once --> StartBuild(roots, loaded index) if older than 10 min
+             (no file: StartBuild(roots, null))                                  (folders it cannot read: copied from the loaded index)
+build done:  overlay.ClearBefore(job.StartedUtc); IndexWatcher started once per set of roots; search again
+typing:      200 ms debounce -> index.Search(query, kind, sort, 1000, overlay) -> DataTable bound to the grid
+poll 700 ms: finished jobs | reload after the elevated build | overlay.RebuildRequested (new or moved folder:
+             10 min; Stale after a watcher overflow: 2 min) | new live events re-run the open search (max every 5 s)
+```
+
+- **Memory layout.** Parallel lists hold Names, Parents (parent index; parents always come before their children), Flags (Dir, Root, Carried, Link), Sizes and Times. Folder paths are computed once (`PrepareSearch`), so a file's path is its folder path plus its name. Half a million entries take about 130 MB. During a rebuild the old index stays searchable, so there are briefly two.
+- **Search.** One linear pass over the names with AND terms, which stays under 250 ms for 500,000 names. Rows beyond `max` are counted but not returned. The sort covers every match, so the grid's column headings drive the sort box instead of sorting the 1,000 rows shown.
+- **Overlay.** It keeps `added` (path to entry), `shadowed` (an index entry replaced by a newer one) and `deleted` (paths; a deleted folder hides everything under it). Watcher events arrive on pool threads, so every access holds a lock. `ClearBefore` drops what a finished rebuild already contains, but keeps a rebuild request made after that rebuild started.
+- **Elevation.** The dashboard never elevates itself. `Start-ElevatedTask` runs `Build-FileIndex.ps1`, and when it succeeds the page reloads the file. A normal refresh that is running when the button is pressed is cancelled, and no automatic refresh starts while the elevated task runs, so the administrator scan is not overwritten.
 
 ## Navigation history
 

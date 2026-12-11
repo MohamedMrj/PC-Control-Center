@@ -24,6 +24,7 @@ $engine = Join-Path $PSScriptRoot 'Engine'
 . "$engine\ResultView.ps1"
 . "$engine\Retention.ps1"
 . "$engine\SystemHealth.ps1"
+. "$engine\FileIndex.ps1"
 $appVersion = $script:PccVersion
 # Themed message dialogs (UiKit: Show-Message). Ask defaults to "No".
 function Alert([string]$message) { [void](Show-Message $message 'PC Control Center' 'info' $false) }
@@ -307,6 +308,12 @@ $script:CardInfo=@{
     'Original baseline inventory'=@{G=0xE8FD;S='The first inventory taken of this PC.';C='Opens folder'}
     'Dashboard files'=@{G=0xE8B7;S='The folder this app runs from.';C='Opens folder'}
 }
+# Find files page (1.14.0).
+$script:CardInfo['Open']=@{G=0xE8E5;S='Open the selected file with its program, or the selected folder. Asks first for programs and scripts.'}
+$script:CardInfo['Open containing folder']=@{G=0xE8B7;S='Open the folder that holds the selected item, with the item selected.'}
+$script:CardInfo['Copy path']=@{G=0xE8C8;S='Copy the full path of the selected item.'}
+$script:CardInfo['Refresh index']=@{G=0xE72C;S='Read all file names again in the background (a few seconds).'}
+$script:CardInfo['Index protected folders too...']=@{G=0xE7EF;S='Scan once with administrator rights so folders a normal scan cannot read become searchable.';A=$true}
 function Add-ActionCard($parent,[string]$text,[scriptblock]$action,[bool]$lock=$true){
     $i=@{G=0xE9CE;S='';R='ReadOnly';A=$false;C=$null}; if($script:CardInfo.ContainsKey($text)){ foreach($k in $script:CardInfo[$text].Keys){ $i[$k]=$script:CardInfo[$text][$k] } }
     $risk=$i.R
@@ -821,6 +828,183 @@ $auditNameInput=Box-Input $nameRow 290
 [void](Btn $nameRow 'Clear name' { $auditNameInput.Text=''; Save-AuditLabel } $false)
 $historyInfo=Text-Label 'Pick two storage checks and click a Compare button.' 10; $historyBar.Controls.Add($historyInfo)
 $historyGrid=Grid-New; Tab-Layout $historyTab $historyGrid $historyBar
+# Find files: instant search of every file and folder name (Engine\FileIndex.ps1). Read-only page:
+# it opens, shows and copies; nothing here deletes, moves or renames anything.
+$findTab=Tab-New 'Find files' 'Find files' 'Search every file and folder on this PC by name. Results appear as you type.' 0xE721 'Find files'
+$findBar=Panel-Flow 'TopDown'; $findBar.WrapContents=$false
+$findRow=Panel-Flow; $findBar.Controls.Add($findRow); $findRow.Controls.Add((Text-Label 'Search for'))
+$findBox=Box-Input $findRow 480; $findBox.Font=New-Object Drawing.Font('Segoe UI',12)
+$findKind=New-Object PCC.UiCombo; $findKind.DropDownStyle='DropDownList'; $findKind.Width=170; [void]$findKind.Items.AddRange([object[]]@('Files and folders','Files only','Folders only')); $findKind.SelectedIndex=0; $findRow.Controls.Add($findKind)
+$findRow.Controls.Add((Text-Label 'Sort by'))
+$findSort=New-Object PCC.UiCombo; $findSort.DropDownStyle='DropDownList'; $findSort.Width=150; [void]$findSort.Items.AddRange([object[]]@('Name','Largest first','Newest first','Folder')); $findSort.SelectedIndex=0; $findRow.Controls.Add($findSort)
+$findActions=Panel-Flow; $findBar.Controls.Add($findActions)
+[void](Primary (Add-ActionCard $findActions 'Open' { Open-FoundItem } $false))
+[void](Add-ActionCard $findActions 'Open containing folder' { Show-FoundInFolder } $false)
+[void](Add-ActionCard $findActions 'Copy path' { Copy-FoundPath } $false)
+[void](Add-ActionCard $findActions 'Refresh index' { Start-FileIndexBuild $true } $false)
+[void](Add-ActionCard $findActions 'Index protected folders too...' { Start-ElevatedIndex })
+$findTips=Text-Label 'Tips: several words must all match.  *.pdf  ext:jpg;png  size:>1GB  modified:7d  in:Documents  folder:  "exact words"  !word leaves out' 9; $findBar.Controls.Add($findTips)
+$findInfo=Text-Label '' 10; $findBar.Controls.Add($findInfo)
+$findState=Text-Label '' 9; $findBar.Controls.Add($findState)
+$findGrid=Grid-New; $findGrid.AutoGenerateColumns=$false
+foreach($c in @(@{N='Name';H='Name';W=220},@{N='Folder';H='Folder';W=300},@{N='Size';H='Size';W=70},@{N='Modified';H='Modified';W=95},@{N='Path';H='Path';W=10})){
+    $col=New-Object Windows.Forms.DataGridViewTextBoxColumn; $col.Name=$c.N; $col.HeaderText=$c.H; $col.DataPropertyName=$c.N; $col.FillWeight=$c.W; $col.MinimumWidth=60; $col.SortMode='Programmatic'
+    [void]$findGrid.Columns.Add($col)
+}
+$findGrid.Columns['Path'].Visible=$false; $findGrid.Columns['Size'].DefaultCellStyle.Alignment='MiddleRight'
+Tab-Layout $findTab $findGrid $findBar
+$script:findIndex=$null; $script:findOverlay=New-Object PCC.IndexOverlay; $script:findWatcher=$null; $script:findJob=$null
+$script:findStarted=$false; $script:findReloadWanted=$false; $script:findLastBuild=[datetime]::MinValue; $script:findEvents=[long]0; $script:findSearchedAt=[datetime]::MinValue
+# Files that start a program or script when opened: ask first.
+$script:findRunExt='^\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|msi|msp|scr|lnk|url|reg|hta|cpl|jar|pif|appref-ms|application)$'
+function Get-FindSortKey { switch($findSort.SelectedIndex){ 1{'size'} 2{'date'} 3{'path'} default{'name'} } }
+function Set-FindTable($newTable){
+    $old=$findGrid.DataSource
+    $findGrid.DataSource=$newTable
+    if($old -is [Data.DataTable]){ $old.Dispose() }
+    $key=Get-FindSortKey; $glyph=@{name='Name';size='Size';date='Modified';path='Folder'}[$key]
+    foreach($c in $findGrid.Columns){ $c.HeaderCell.SortGlyphDirection=$(if($c.Name -eq $glyph){'Ascending'}else{'None'}) }
+}
+function Run-FindSearch {
+    $q=$findBox.Text.Trim(); $script:findSearchedAt=Get-Date
+    if($null -eq $script:findIndex){ Set-FindTable $null; $findInfo.Text=$(if($q){'The index is not ready yet. Results appear as soon as it is.'}else{''}); return }
+    if(-not $q){ Set-FindTable $null; $findInfo.Text='Type part of a file or folder name.'; return }
+    $keep=''; if($findGrid.SelectedRows.Count -eq 1){ $keep=[string]$findGrid.SelectedRows[0].Cells['Path'].Value }
+    $script:findEvents=$script:findOverlay.Events
+    $res=$script:findIndex.Search($q,$findKind.SelectedIndex,(Get-FindSortKey),1000,$script:findOverlay)
+    if($res.Error){ Set-FindTable $null; $findInfo.Text=$res.Error; return }
+    Set-FindTable $res.Table
+    $findGrid.ClearSelection()
+    if($keep){ foreach($row in $findGrid.Rows){ if([string]$row.Cells['Path'].Value -eq $keep){ $row.Selected=$true; break } } }
+    $shown=$res.Table.Rows.Count
+    $findInfo.Text=$(if($res.Total -eq 0){'Nothing matches.'}elseif($res.Total -gt $shown){'Showing the first {0:N0} of {1:N0} matches ({2} ms). Add more words to narrow it down.' -f $shown,$res.Total,$res.Milliseconds}else{'{0:N0} match(es) ({1} ms). Double-click to open.' -f $res.Total,$res.Milliseconds})
+}
+function Update-FindState {
+    $j=$script:findJob; $ix=$script:findIndex
+    if($null -eq $ix){
+        $findState.Text=$(if($j -and $j.IsLoad){'Loading the saved index...'}elseif($j){'Reading file names for the first time: {0:N0} so far. This usually takes under a minute; you can keep using the app.' -f $j.Count}else{'No index yet.'})
+        return
+    }
+    $parts=New-Object 'System.Collections.Generic.List[string]'
+    $parts.Add(('{0:N0} files and folders on {1}' -f $ix.Count,($ix.Roots -join ', ')))
+    $parts.Add('indexed '+(Format-Ago $ix.BuiltUtc.ToLocalTime()))
+    if($j -and -not $j.IsLoad){ $parts.Add(('refreshing: {0:N0} read' -f $j.Count)) }
+    if($script:findWatcher -and $script:findWatcher.Count){ $parts.Add('live updates on') }
+    if($ix.Elevated){ $parts.Add('includes protected folders') }
+    elseif($ix.Carried){ $parts.Add(('{0:N0} protected folder(s) kept from the administrator scan' -f $ix.Carried)) }
+    if($ix.Unreadable){ $parts.Add(('{0:N0} folder(s) could not be read (Index protected folders too adds them)' -f $ix.Unreadable)) }
+    if($script:findOverlay.Stale){ $parts.Add('many changes at once: refresh coming') }
+    $findState.Text=$parts -join '  |  '
+}
+function Test-ElevatedTaskRunning { $null -ne $script:task -and $script:task.Elevated }
+function Start-FileIndexLoad {
+    $script:findStarted=$true
+    $p=Get-FileIndexPath
+    if(Test-Path -LiteralPath $p){ $script:findJob=[PCC.IndexJob]::StartLoad($p) } else { Start-FileIndexBuild $false }
+    Update-FindState
+}
+function Start-FileIndexBuild([bool]$manual){
+    $script:findStarted=$true
+    if($script:findJob -and -not $script:findJob.Done){ if($manual){ Set-Status 'The index is already being read. It is ready in a moment.' }; return }
+    if(Test-ElevatedTaskRunning){ if($manual){ Set-Status 'The administrator scan is still running. Its result is loaded when it finishes.' 'warn' }; return }
+    $p=Get-FileIndexPath; $dir=Split-Path $p
+    if(-not (Test-Path -LiteralPath $dir)){ New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $script:findJob=[PCC.IndexJob]::StartBuild([string[]](Get-FileIndexRoots),$script:findIndex,$p)
+    $script:findLastBuild=Get-Date
+    if($manual){ $script:findManualJob=$script:findJob; Set-Status 'Reading file names again in the background...' }
+    Update-FindState
+}
+# Called by the poll timer when the background load or build has finished.
+function Complete-FindJob {
+    $j=$script:findJob; $script:findJob=$null
+    if($j.Error){
+        if($j.IsLoad){ Start-FileIndexBuild $false }   # unreadable or old-format file: build a new one
+        else{ Set-Status "Find files: the index could not be built. $($j.Error)" 'warn' }
+        Update-FindState; return
+    }
+    if($null -eq $j.Result){ Update-FindState; return }   # cancelled
+    $script:findIndex=$j.Result
+    if(-not $j.IsLoad){ $script:findOverlay.ClearBefore($j.StartedUtc); if($j -eq $script:findManualJob){ Set-Status 'File index refreshed.' 'good' } }
+    $roots=[string[]]$script:findIndex.Roots
+    if($null -eq $script:findWatcher -or (($script:findWatcher.Roots -join '|') -ne ($roots -join '|'))){
+        if($script:findWatcher){ $script:findWatcher.Dispose() }
+        try{ $script:findWatcher=[PCC.IndexWatcher]::new($roots,$script:findOverlay) }catch{ $script:findWatcher=$null }
+    }
+    Run-FindSearch; Update-FindState
+    # A saved index can be days old: read again in the background. Folders this scan cannot read keep
+    # their entries from the saved index, so an administrator scan is not lost.
+    if($j.IsLoad){
+        $age=((Get-Date).ToUniversalTime()-$script:findIndex.BuiltUtc).TotalMinutes
+        $same=(($roots -join '|') -eq ([string[]](Get-FileIndexRoots) -join '|'))
+        if($age -gt 10 -or -not $same){ Start-FileIndexBuild $false }
+    }
+}
+$script:findManualJob=$null
+function Get-FoundPath {
+    if($findGrid.SelectedRows.Count -ne 1){ throw 'Select a file or folder in the list first.' }
+    [string]$findGrid.SelectedRows[0].Cells['Path'].Value
+}
+function Open-FoundItem {
+    $p=Get-FoundPath
+    if(-not (Test-Path -LiteralPath $p)){ throw "It is no longer there (moved or deleted since the index was read):`r`n$p" }
+    if(-not (Test-Path -LiteralPath $p -PathType Container) -and [IO.Path]::GetExtension($p) -imatch $script:findRunExt){
+        if(-not (Ask "This file starts a program or script:`r`n`r`n$p`r`n`r`nOnly start it if you know what it is and where it came from. Start it now?")){ return }
+    }
+    Invoke-Item -LiteralPath $p
+}
+function Show-FoundInFolder {
+    $p=Get-FoundPath
+    if(Test-Path -LiteralPath $p){ Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"{0}"' -f $p); return }
+    $parent=Split-Path -LiteralPath $p
+    if($parent -and (Test-Path -LiteralPath $parent)){ Set-Status 'The item is gone; opening the folder it was in.' 'warn'; Invoke-Item -LiteralPath $parent; return }
+    throw "Neither the item nor its folder exists any more:`r`n$p"
+}
+function Copy-FoundPath { $p=Get-FoundPath; [Windows.Forms.Clipboard]::SetText($p); Set-Status "Copied: $p" 'good' }
+function Start-ElevatedIndex {
+    if(-not (Ask "Some folders (for example other users' folders and parts of Windows and ProgramData) can only be read with administrator rights, so their files are missing from the search.`r`n`r`nWindows asks for permission once. The scan only reads file names, sizes and dates: nothing is changed. It takes about a minute.`r`n`r`nLater refreshes keep the protected folders from this scan. Scan with administrator rights now?")){ return }
+    if($script:findJob -and -not $script:findJob.Done -and -not $script:findJob.IsLoad){ $script:findJob.Cancel=$true }   # its save would overwrite the administrator scan
+    $roots=@(Get-FileIndexRoots | ForEach-Object { Quote-PS $_ }) -join ','
+    $cmd='& '+(Quote-PS (Join-Path $engine 'Build-FileIndex.ps1'))+' -OutFile '+(Quote-PS (Get-FileIndexPath))+' -Roots '+$roots
+    [void](Start-ElevatedTask 'Index protected folders (read-only)' $cmd { param($folder) $script:findReloadWanted=$true; $null })
+}
+$findGrid.Add_CellFormatting({ param($s,$e)
+    try{
+        if($e.RowIndex -lt 0 -or $null -eq $e.Value -or $e.Value -is [DBNull]){ return }
+        $n=$findGrid.Columns[$e.ColumnIndex].Name
+        if($n -eq 'Size'){ $b=[long]$e.Value; $e.Value=$(if($b -lt 0){''}elseif($b -eq 0){'0 KB'}else{Format-Size $b}); $e.FormattingApplied=$true }
+        elseif($n -eq 'Modified'){ $d=[datetime]$e.Value; $e.Value=$(if($d -eq [datetime]::MinValue){''}else{$d.ToString('yyyy-MM-dd HH:mm')}); $e.FormattingApplied=$true }
+    }catch{}
+})
+$findGrid.Add_CellDoubleClick({ param($s,$e) if($e.RowIndex -ge 0){ try{ Open-FoundItem }catch{ Alert $_.Exception.Message } } })
+$findGrid.Add_KeyDown({ param($s,$e) if($e.KeyCode -eq 'Return'){ $e.Handled=$true; $e.SuppressKeyPress=$true; try{ Open-FoundItem }catch{ Alert $_.Exception.Message } } })
+# A click on a column heading sorts the whole result, not only the rows shown.
+$findGrid.Add_ColumnHeaderMouseClick({ param($s,$e) $i=@{Name=0;Size=1;Modified=2;Folder=3}[$findGrid.Columns[$e.ColumnIndex].Name]; if($null -ne $i){ $findSort.SelectedIndex=$i } })
+$findBox.Add_KeyDown({ param($s,$e) if($e.KeyCode -in 'Down','Return' -and $findGrid.Rows.Count){ $e.Handled=$true; $e.SuppressKeyPress=$true; $findGrid.Focus(); $findGrid.ClearSelection(); $findGrid.Rows[0].Selected=$true; $findGrid.CurrentCell=$findGrid.Rows[0].Cells['Name'] } })
+$findTyping=New-Object Windows.Forms.Timer; $findTyping.Interval=200
+$findTyping.Add_Tick({ $findTyping.Stop(); try{ Run-FindSearch }catch{ $findInfo.Text=$_.Exception.Message } })
+$findBox.Add_TextChanged({ $findTyping.Stop(); $findTyping.Start() })
+$findKind.Add_SelectedIndexChanged({ try{ Run-FindSearch }catch{} })
+$findSort.Add_SelectedIndexChanged({ try{ Run-FindSearch }catch{} })
+# Background work: finished loads and builds, the reload after an administrator scan, refreshes that
+# live changes ask for (a new or moved folder: at most every 10 minutes; lost changes: 2 minutes),
+# and new live changes shown in the open results (at most every 5 seconds).
+$findPoll=New-Object Windows.Forms.Timer; $findPoll.Interval=700
+$findPoll.Add_Tick({
+    try{
+        if(-not $script:findStarted){ return }
+        $onPage=($tabs.SelectedTab -eq $findTab)
+        if($script:findJob){ if($script:findJob.Done){ Complete-FindJob }elseif($onPage){ Update-FindState } }
+        if($script:findReloadWanted -and $null -eq $script:findJob){ $script:findReloadWanted=$false; $script:findJob=[PCC.IndexJob]::StartLoad((Get-FileIndexPath)); Set-Status 'Loading the index from the administrator scan...' }
+        if($script:findIndex -and $null -eq $script:findJob -and $script:findOverlay.RebuildRequested -and -not (Test-ElevatedTaskRunning)){
+            $wait=$(if($script:findOverlay.Stale){2}else{10})
+            if(((Get-Date)-$script:findLastBuild).TotalMinutes -ge $wait){ Start-FileIndexBuild $false }
+        }
+        if($onPage -and $script:findIndex -and $findBox.Text.Trim() -and $script:findOverlay.Events -ne $script:findEvents -and ((Get-Date)-$script:findSearchedAt).TotalSeconds -ge 5 -and -not $findGrid.Focused){ Run-FindSearch; Update-FindState }
+    }catch{}
+})
+$findPoll.Start()
+$tabs.Add_SelectedIndexChanged({ try{ if($tabs.SelectedTab -eq $findTab){ if(-not $script:findStarted -and -not $env:PCC_SMOKE_RESULT){ Start-FileIndexLoad }; Update-FindState; $findBox.Focus() } }catch{ Set-Status "Find files: $($_.Exception.Message)" 'warn' } })
+$form.Add_FormClosed({ try{ if($script:findWatcher){ $script:findWatcher.Dispose() }; if($script:findJob){ $script:findJob.Cancel=$true } }catch{} })
 # Software
 $softwareTab=Tab-New 'Software' 'Apps' 'Install or remove programs. Every change is recorded so you can see what it did.' 0xE71D 'Apps'; $softwareBar=Panel-Flow 'TopDown'; $softwareBar.WrapContents=$false
 $softwareRow=Panel-Flow; $softwareBar.Controls.Add($softwareRow); $softwareRow.Controls.Add((Text-Label 'App name or ID'))
@@ -3359,7 +3543,7 @@ $timer.Add_Tick({
 })
 $form.Add_FormClosing({param($sender,$eventArgs) if($null -ne $script:task -and -not $script:task.Elevated){$eventArgs.Cancel=$true;Alert 'Something is still running. Wait until it finishes, or click Cancel in the bar at the bottom.'}})
 $form.Add_KeyDown({param($sender,$e) if($e.KeyCode -eq 'F1'){ $e.Handled=$true; try{ Show-ContextHelp }catch{ $script:status.Text=$_.Exception.Message } } elseif($e.Alt -and $e.KeyCode -eq 'Left'){ $e.Handled=$true; $e.SuppressKeyPress=$true; try{ Go-Back }catch{} } })
-Build-Nav @(@{Section='Overview'},'Home',@{Section='Your PC'},'Storage & reports','Cleanup','Projects','Software','Packages',@{Section='Tools'},'Scripts','Wi-Fi','Startup',@{Section='Help and settings'},'Help','Settings',@{Section='Advanced';Advanced=$true},'Audit history','Development','Dev tools','System','Activity')
+Build-Nav @(@{Section='Overview'},'Home',@{Section='Your PC'},'Storage & reports','Find files','Cleanup','Projects','Software','Packages',@{Section='Tools'},'Scripts','Wi-Fi','Startup',@{Section='Help and settings'},'Help','Settings',@{Section='Advanced';Advanced=$true},'Audit history','Development','Dev tools','System','Activity')
 Apply-AppTheme
 Set-AdvancedMode ([bool]((Get-PccSettings).ShowAdvanced)) $false
 $tabs.SelectedTab=$homeTab; Update-Nav
@@ -3401,6 +3585,35 @@ if($env:PCC_SMOKE_RESULT){
             if($advOff -ge $advOn){ $lines.Add('NAV FAIL advanced mode shows no extra pages') }
         }catch{ $lines.Add("NAV FAIL $($_.Exception.Message)") }
         try{ $tabs.SelectedTab=$softwareTab; [Windows.Forms.Application]::DoEvents(); $lines.Add("APPS OK $($appInfo.Text)"); $appFilter.Text='7-Zip'; $lines.Add("APPS FILTER rows=$($softwareGrid.Rows.Count)"); $appFilter.Text=''; $tabs.SelectedTab=$homeTab }catch{ $lines.Add("APPS FAIL $($_.Exception.Message)") }
+        # Find files on a small index of the app folder (the real index is not built or touched in smoke mode).
+        try{
+            $tabs.SelectedTab=$findTab; [Windows.Forms.Application]::DoEvents()
+            $script:findIndex=[PCC.FileSearchIndex]::Build([string[]]@($PSScriptRoot),$null,$null,$null)
+            $findBox.Text='handbook ext:md'; Run-FindSearch; [Windows.Forms.Application]::DoEvents()
+            $fr=$findGrid.Rows.Count; $fsize=$(if($fr){[string]$findGrid.Rows[0].Cells['Size'].FormattedValue}else{''}); $fpath=$(if($fr){[string]$findGrid.Rows[0].Cells['Path'].Value}else{''})
+            $findSort.SelectedIndex=1; $findKind.SelectedIndex=2; $findBox.Text='Engine'; Run-FindSearch; $fdir=$findGrid.Rows.Count
+            $findBox.Text='size:>big'; Run-FindSearch; $ferr=$findInfo.Text
+            $lines.Add("FINDFILES OK items=$($script:findIndex.Count) rows=$fr size='$fsize' folders=$fdir error='$ferr'")
+            if($fr -lt 1 -or $fpath -notlike '*Handbook.md' -or $fsize -notmatch 'KB$' -or $fdir -lt 1 -or $ferr -notmatch 'size:'){ $lines.Add('FINDFILES FAIL unexpected result') }
+            $findBox.Text=''; $findSort.SelectedIndex=0; $findKind.SelectedIndex=0; Set-FindTable $null; $script:findIndex=$null; $tabs.SelectedTab=$homeTab
+        }catch{ $lines.Add("FINDFILES FAIL $($_.Exception.Message)") }
+        # Fresh-install run only (LOCALAPPDATA is a throw-away folder): the real first build of C:,
+        # the watcher, and a live change found without a rebuild.
+        if($env:LOCALAPPDATA -like '*pcc-fresh-*'){
+            try{
+                $tabs.SelectedTab=$findTab; Start-FileIndexLoad
+                $sw=[Diagnostics.Stopwatch]::StartNew(); while($null -eq $script:findIndex -and $sw.ElapsedMilliseconds -lt 180000){ [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+                if($null -eq $script:findIndex){ throw 'the index was not ready after 3 minutes' }
+                $secs=[int]$sw.Elapsed.TotalSeconds
+                $probe=Join-Path $env:LOCALAPPDATA ('pcc-live-probe-'+[guid]::NewGuid().ToString('N').Substring(0,8)+'.txt'); Set-Content -LiteralPath $probe -Value 'x'
+                $findBox.Text=[IO.Path]::GetFileName($probe); $sw.Restart()
+                while($findGrid.Rows.Count -eq 0 -and $sw.ElapsedMilliseconds -lt 8000){ [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100; Run-FindSearch }
+                $live=$findGrid.Rows.Count
+                $lines.Add("FINDREAL OK built in ${secs}s saved=$(Test-Path -LiteralPath (Get-FileIndexPath)) live=$live state=$($findState.Text)")
+                if($live -ne 1 -or -not (Test-Path -LiteralPath (Get-FileIndexPath))){ $lines.Add('FINDREAL FAIL live change or saved index missing') }
+                $findBox.Text=''; Remove-Item -LiteralPath $probe
+            }catch{ $lines.Add("FINDREAL FAIL $($_.Exception.Message)") }
+        }
         foreach($k in @($kpiFree,$kpiExt,$kpiProj,$kpiCheck,$kpiClean,$kpiProjSize,$kpiProjDeps)){ $lines.Add("KPI $($k.Tag.Caption.Text) = $($k.Tag.Value.Text) | $($k.Tag.Sub.Text)") }
         foreach($row in $attention.Controls){ $lines.Add("ATTENTION $(@($row.Controls | Where-Object { $_ -is [Windows.Forms.Label] })[-1].Text)") }
         foreach($ch in @(@{N='donut';C=$donutChart},@{N='line';C=$lineChart},@{N='bars';C=$barsChart},@{N='projects';C=$projChart},@{N='cleanup';C=$cleanChart})){
