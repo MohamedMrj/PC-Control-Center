@@ -1,6 +1,6 @@
 # PC management handbook
 
-Personal reference • Windows 11 • PC Control Center 1.9.0 • 2 December 2026
+Personal reference • Windows 11 • PC Control Center 1.12.0 • 5 December 2026
 
 Your setup is intended to make storage predictable, not to eliminate every Windows-managed file. Use this handbook whenever installing an application, creating a project, reclaiming space, or checking where files went. Keep it on C: so it is available without the external drive. This handbook ships with PC Control Center (`App\Docs\Handbook.md`) and is shown in its **Help** tab; it is updated together with the application, so the button guide always matches the installed version. Press **F1** on any dashboard tab to open the matching section.
 
@@ -8,7 +8,7 @@ Your setup is intended to make storage predictable, not to eliminate every Windo
 
 | I want to… | Use this first |
 |---|---|
-| Install a desktop application | PC Control Center → Software → Package details → Install |
+| Install a desktop application | PC Control Center → Apps → Details → Install |
 | Find the Winget ID | `winget search "application name"` |
 | Uninstall a desktop application | Apps → App name or ID → Uninstall |
 | Update one application | `winget upgrade --id Git.Git --exact --source winget` (example) |
@@ -262,7 +262,7 @@ Windows 11 hides the network name, access point and security from `netsh` until 
 
 **Dev tools, Check environment** (read-only) looks for tools that are installed but cannot be found (for example Python installed by uv, which is deliberately not on PATH), second copies of Python, the Windows Store python shortcut, duplicate or dead PATH entries and folder variables that no longer match the plan. Each row says what to do. It never changes anything.
 
-**Dev tools → Measure dev storage** (read-only) measures the size of every known development location: active projects, uv/pip/npm/pnpm/NuGet/Gradle caches, uv Python versions, uv tools, global npm packages, VS Code extensions and Hugging Face models, plus the default Windows locations those tools use when not redirected. It also includes WSL distributions, Docker Desktop data and Unity editors when they exist. The result appears as a table, largest first (Refresh tools brings back the tool list). Links are never followed. Missing folders say *Not present* (not zero). Use it to spot data that ended up outside C:Development. It never deletes anything.
+**Dev tools → Measure dev storage** (read-only) measures the size of every known development location: active projects, uv/pip/npm/pnpm/NuGet/Gradle caches, uv Python versions, uv tools, global npm packages, VS Code extensions and Hugging Face models, plus the default Windows locations those tools use when not redirected. It also includes WSL distributions, Docker Desktop data and Unity editors when they exist. The result appears as a table, largest first (Refresh tools brings back the tool list). Links are never followed. Missing folders say *Not present* (not zero). Use it to spot data that ended up outside C:\Development. It never deletes anything.
 **Dev tools, Clean dev caches** previews, then cleans, the package caches of uv, npm, pnpm, pip and NuGet using each tool's own official command (`uv cache clean`, `npm cache clean --force`, `pnpm store prune`, `pip cache purge`, `dotnet nuget locals all --clear`). Only tools that are installed and caches of at least 1 MB are offered. The preview shows each cache, its size and the exact command. After you confirm, the tool does the work; the app never deletes cache files itself and never touches projects. Caches are rebuilt on demand, at the cost of a re-download.
 
 

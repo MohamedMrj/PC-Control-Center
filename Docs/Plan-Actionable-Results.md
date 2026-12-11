@@ -98,13 +98,14 @@ This part is independent of the result actions and smaller. It can ship first, a
 
 ## Definition of done for 1.12.0
 
-- [ ] The action spec in the viewer and Activity, theme-aware, keyboard usable, disabled while busy.
-- [ ] The winget pilot end to end (list JSON, upgrade action, per-item verification, summary page).
-- [ ] At least the "open" actions for Health check, Startup programs, Find leftovers and Services.
-- [ ] Tests (fake winget, spec rendering in the smoke test); the full suite and the smoke test pass.
-- [ ] Docs: Handbook (*Results* section and the Scripts/Apps sections), SAFETY.md (new row: "Result actions re-validate ids against fresh data"), ARCHITECTURE.md (action spec, JSON per result), CHANGELOG, TESTING (real update of one program), version `1.12.0` in `Engine\Common.ps1` and README.
-- [ ] Part 2: Back button in the header on every page (history, Alt+Left, mouse back button), Activity's **Back to <origin page>**, smoke-test coverage.
-- [ ] Do not commit; the owner commits and pushes.
+- [x] The action spec in the viewer and Activity, theme-aware, keyboard usable, disabled while busy.
+- [x] The winget pilot end to end (list JSON, upgrade action, per-item verification, summary page).
+- [x] At least the "open" actions for Health check, Startup programs, Find leftovers and Services.
+- [x] Tests (fake winget, spec rendering in the smoke test); the full suite and the smoke test pass.
+- [x] Docs: Handbook (*Results* section and the Scripts/Apps sections), SAFETY.md (new row: "Result actions re-validate ids against fresh data"), ARCHITECTURE.md (action spec, JSON per result), CHANGELOG, version `1.12.0` in `Engine\Common.ps1` and README.
+- [ ] TESTING: real update of one program, after the owner confirms (still open).
+- [x] Part 2: Back button in the header on every page (history, Alt+Left, mouse back button), Activity's **Back to <origin page>**, smoke-test coverage.
+- [x] Do not commit; the owner commits and pushes.
 
 ## Open decisions for the owner
 
