@@ -216,6 +216,30 @@ function ConvertFrom-WingetListVersion([string]$Text, [string]$Id) {
     }
     $null
 }
+# Installed state of one package from "winget list --id <Id> --exact" (1.13.1): $null when winget does not
+# list it, otherwise Name, Version and Available (empty when no newer version). winget adds the Available
+# column only when an update exists, so a table with 5+ columns (Name Id Version Available Source) has it.
+function ConvertFrom-WingetListInfo([string]$Text, [string]$Id) {
+    foreach ($t in @(ConvertFrom-WingetTables $Text)) {
+        if ($t.Columns.Count -lt 3) { continue }
+        foreach ($r in $t.Rows) {
+            if ($r[1] -ne $Id) { continue }
+            $avail = $(if ($t.Columns.Count -ge 5) { [string]$r[3] } else { '' })
+            if ($avail -match '^(?i)(winget|msstore)$') { $avail = '' }
+            return [pscustomobject]@{ Id = $Id; Name = [string]$r[0]; Version = [string]$r[2]; Available = $avail; Unknown = (Test-WingetVersionUnknown ([string]$r[2])) }
+        }
+    }
+    $null
+}
+function Get-WingetInstalledInfo([string]$Id, [string]$WingetPath) {
+    if (-not (Test-WingetId $Id)) { throw "Not a valid package id: $Id" }
+    $w = Get-WingetExe $WingetPath
+    $text = (& $w list --id $Id --exact --accept-source-agreements --disable-interactivity 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+    ConvertFrom-WingetListInfo $text $Id
+}
+# Exit codes that mean "it is already there, nothing was installed" when the action was install.
+$script:AlreadyInstalledCodes = @('UPDATE_NOT_APPLICABLE', 'ALREADY_INSTALLED', 'UPGRADE_VERSION_NOT_NEWER', 'DOWNGRADE')
+
 function Get-WingetInstalledVersion([string]$Id, [string]$WingetPath) {
     if (-not (Test-WingetId $Id)) { throw "Not a valid package id: $Id" }
     $w = Get-WingetExe $WingetPath

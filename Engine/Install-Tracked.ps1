@@ -67,6 +67,18 @@ if($Action -eq 'upgrade'){
     if($o.Result -eq 'Failed' -and $DashboardConfirmed -and -not $ResultFile){throw "Update did not finish: $($o.Note)"}
     return
 }
+if($Action -eq 'install' -and $null -ne $exitCode -and $exitCode -ne 0 -and $Id -and ($script:AlreadyInstalledCodes -contains (Get-WingetExitInfo $exitCode).Name)){
+    # winget found the program already installed (it then tries an upgrade, finds none and returns a code).
+    # That is not a failed install: confirm it by reading the installed version back (1.13.1).
+    $have=$null; try{ $have=Get-WingetInstalledInfo $Id $winget }catch{ Write-Host "Could not read the installed version: $($_.Exception.Message)" }
+    if($have){
+        $o=[pscustomobject]@{Outcome='AlreadyInstalled';Id=$Id;Name=$have.Name;Version=$have.Version;Available=$have.Available;WingetExitCode=$exitCode}
+        Save-Json $o (Join-Path $run 'AlreadyInstalled.json')
+        if($ResultFile){ Save-Json $o $ResultFile }
+        Write-Host ("`nAlready installed: {0} {1} is on this PC. Nothing was installed or changed. {2}" -f $have.Name,$have.Version,$(if($have.Available){"A newer version ($($have.Available)) is available: use Update app on the Apps page."}else{'It is already the newest version winget offers.'})) -ForegroundColor Green
+        return
+    }
+}
 if($null -eq $exitCode -or $exitCode -ne 0){
     $info=Get-WingetExitInfo $exitCode
     $why="$($info.Message) $($info.Fix)".Trim()

@@ -2,6 +2,7 @@
 # a fake winget end to end. Nothing here installs anything: a .cmd stands in for winget and
 # all logs go to a throw-away LOCALAPPDATA under TestDrive.
 $engine = Join-Path (Split-Path -Parent $PSScriptRoot) 'Engine'
+$app = Split-Path -Parent $PSScriptRoot
 
 Describe 'winget exit codes' {
     . "$engine\Winget.ps1"
@@ -170,5 +171,73 @@ Describe 'winget failure text for search and details' {
         (Get-Content -LiteralPath "$engine\Search-Apps.ps1" -Raw).Contains("Get-WingetFailText `$r.Code 'Search'") | Should Be $true
         $d.Contains("Search-Apps.ps1'))+' -Query '") | Should Be $true
         $d.Contains('Get-WingetFailText $LASTEXITCODE "Package details"') | Should Be $true
+    }
+}
+
+# ---- 1.13.1: a program that is already installed is reported as such, never as a failed install ----
+Describe 'Installed state from winget list (1.13.1)' {
+    . "$engine\Winget.ps1"
+    $hdr4 = "Name          Id              Version`n" + ('-' * 40) + "`n"
+    $hdr5 = "Name          Id              Version  Available Source`n" + ('-' * 56) + "`n"
+    It 'reads name and version when no update exists (no Available column)' {
+        $i = ConvertFrom-WingetListInfo ($hdr4 + "iVCam         e2eSoft.iVCam   7.2.5`n") 'e2eSoft.iVCam'
+        $i.Name | Should Be 'iVCam'; $i.Version | Should Be '7.2.5'; $i.Available | Should Be ''
+    }
+    It 'reads the newer version when winget adds the Available column' {
+        $i = ConvertFrom-WingetListInfo ($hdr5 + "iVCam         e2eSoft.iVCam   7.2.5    7.3.0     winget`n") 'e2eSoft.iVCam'
+        $i.Available | Should Be '7.3.0'
+    }
+    It 'returns nothing when the package is not installed or the id differs' {
+        ConvertFrom-WingetListInfo 'No installed package found matching input criteria.' 'e2eSoft.iVCam' | Should Be $null
+        ConvertFrom-WingetListInfo ($hdr4 + "Other         Vendor.Other    1.0`n") 'e2eSoft.iVCam' | Should Be $null
+    }
+    It 'treats the update-not-applicable family as already installed' {
+        $script:AlreadyInstalledCodes -contains (Get-WingetExitInfo -1978335189).Name | Should Be $true   # 0x8A15002B, the iVCam case
+        $script:AlreadyInstalledCodes -contains (Get-WingetExitInfo -1978335135).Name | Should Be $true   # 0x8A150061
+        $script:AlreadyInstalledCodes -contains (Get-WingetExitInfo -1978335207).Name | Should Be $false  # needs admin
+    }
+}
+
+Describe 'Install of a program that is already installed (fake winget, 1.13.1)' {
+    $script = Join-Path $engine 'Install-Tracked.ps1'
+    $fakeDir = Join-Path $TestDrive 'fakeinst'; New-Item -ItemType Directory $fakeDir | Out-Null
+    $have = Join-Path $fakeDir 'winget-have.cmd'
+    [IO.File]::WriteAllText($have, "@echo off`r`nif `"%1`"==`"list`" goto list`r`necho Found an existing package already installed.`r`nexit /b -1978335189`r`n:list`r`necho Name          Id              Version`r`necho ----------------------------------------`r`necho iVCam         e2eSoft.iVCam   7.2.5`r`nexit /b 0`r`n")
+    $gone = Join-Path $fakeDir 'winget-gone.cmd'
+    [IO.File]::WriteAllText($gone, "@echo off`r`nif `"%1`"==`"list`" (echo No installed package found matching input criteria.& exit /b -1978335212)`r`nexit /b -1978335189`r`n")
+    $fakeLocal = Join-Path $TestDrive 'localappdata2'; New-Item -ItemType Directory $fakeLocal | Out-Null
+    function Run-Tracked2([string[]]$ArgList) {
+        $old = $env:LOCALAPPDATA; $env:LOCALAPPDATA = $fakeLocal
+        try { $ErrorActionPreference = 'Continue'; $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script @ArgList 2>&1 | Out-String; $code = $LASTEXITCODE }
+        finally { $env:LOCALAPPDATA = $old }
+        [pscustomobject]@{ Out = $out; Code = $code }
+    }
+    It 'reports "already installed" with the version read back, not a failure (the iVCam case)' {
+        $rf = Join-Path $TestDrive 'have.json'
+        $r = Run-Tracked2 @('-Id', 'e2eSoft.iVCam', '-Apply', '-DashboardConfirmed', '-WingetPath', $have, '-ResultFile', $rf)
+        $r.Code | Should Be 0
+        $r.Out | Should Match 'Already installed: iVCam 7\.2\.5'
+        $r.Out | Should Not Match 'Installation did not finish'
+        (Get-Content $rf -Raw | ConvertFrom-Json).Outcome | Should Be 'AlreadyInstalled'
+    }
+    It 'still fails when winget says so but the program cannot be found afterwards' {
+        $r = Run-Tracked2 @('-Id', 'e2eSoft.iVCam', '-Apply', '-DashboardConfirmed', '-WingetPath', $gone)
+        $r.Code | Should Not Be 0
+        $r.Out | Should Match 'Installation did not finish'
+    }
+    It 'Check-Installed.ps1 writes the installed state (read-only)' {
+        $out = Join-Path $TestDrive 'chk'; New-Item -ItemType Directory $out | Out-Null
+        $ErrorActionPreference = 'Continue'
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $engine 'Check-Installed.ps1') -Id 'e2eSoft.iVCam' -ResultFolder $out -WingetPath $have 2>&1 | Out-Null
+        $c = Get-Content (Join-Path $out 'Installed.json') -Raw | ConvertFrom-Json
+        $c.Installed | Should Be $true; $c.Version | Should Be '7.2.5'
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $engine 'Check-Installed.ps1') -Id 'e2eSoft.iVCam' -ResultFolder $out -WingetPath $gone 2>&1 | Out-Null
+        (Get-Content (Join-Path $out 'Installed.json') -Raw | ConvertFrom-Json).Installed | Should Be $false
+    }
+    It 'the dashboard checks before every install and offers actions instead' {
+        $d = [IO.File]::ReadAllText((Join-Path $app 'Dashboard.ps1'))
+        $d | Should Match "if\(\`$action -eq 'install'\)\{ Start-InstallCheck \`$id \`$loc; return \}"
+        $d | Should Match "Text='Show in installed list'"
+        $d | Should Match "Confirm-PackageAction 'install' \`$p\.Id \`$p\.Loc"
     }
 }

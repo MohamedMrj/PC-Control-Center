@@ -2609,6 +2609,11 @@ function Package-Action([string]$action) {
     if($action -eq 'uninstall' -and $loc){throw 'Clear the optional installation folder before uninstalling.'}
     if($loc){Assert-ExternalPath $loc}
     if($loc -and ($loc -notmatch '^[A-Za-z]:\\' -or -not (Test-Path -LiteralPath $loc -PathType Container))){throw 'Choose an existing folder on a local drive.'}
+    # 1.13.1: before installing, check (read-only) whether the program is already on this PC.
+    if($action -eq 'install'){ Start-InstallCheck $id $loc; return }
+    Confirm-PackageAction $action $id $loc
+}
+function Confirm-PackageAction([string]$action,[string]$id,[string]$loc){
     $depWarn=''
     if($action -eq 'uninstall'){ $depWarn=Get-UninstallDependencyWarning $id }
     $autoRoot=Join-Path (Split-Path -Parent (Get-PccSettings).DevRoot) 'Software\Apps'
@@ -2617,6 +2622,51 @@ function Package-Action([string]$action) {
     $cmd='& '+(Quote-PS (Join-Path $engine 'Install-Tracked.ps1'))+' -Id '+(Quote-PS $id)+' -Action '+(Quote-PS $action)+' -Apply -DashboardConfirmed'
     if($loc){$cmd+=' -Location '+(Quote-PS $loc)}elseif($action -eq 'install'){$cmd+=' -AutoLocationRoot '+(Quote-PS $autoRoot)}
     Start-Task "$action $id" $cmd $null '' $false $true
+}
+# ---- Already installed? (1.13.1) ----------------------------------------------------------
+# A short read-only task asks winget (winget list --id <ID> --exact). Not installed: the normal install
+# confirmation follows. Installed: a result says so, with the version, and offers what makes sense instead.
+$script:pendingInstall=$null
+function Start-InstallCheck([string]$id,[string]$loc){
+    if($null -ne $script:task){ throw 'Another operation is already running.' }
+    $script:pendingInstall=@{Id=$id;Loc=$loc}
+    Start-Task "Checking whether $id is already installed (read-only)" ('& '+(Quote-PS (Join-Path $engine 'Check-Installed.ps1'))+' -Id '+(Quote-PS $id)+' -ResultFolder __TASK_FOLDER__') {
+        param($folder)
+        $p=$script:pendingInstall; $script:pendingInstall=$null
+        if(-not $p){ return }
+        $c=ConvertFrom-Json -InputObject (Get-Content -LiteralPath (Join-Path $folder 'Installed.json') -Raw)
+        if([string]$c.Id -cne $p.Id){ throw 'The check result does not match the package. Try again.' }
+        if(-not [bool]$c.Installed){ Set-Status "$($p.Id) is not installed yet."; Confirm-PackageAction 'install' $p.Id $p.Loc; return }
+        Show-AlreadyInstalled $c
+    } '' $true
+}
+function Show-AlreadyInstalled($c){
+    $id=[string]$c.Id; $name=$(if([string]$c.Name){[string]$c.Name}else{$id}); $ver=[string]$c.Version; $avail=[string]$c.Available
+    $newer=[bool]$avail
+    $lines=@(
+        "$name is already installed on this PC."
+        ''
+        "Package ID:         $id"
+        "Installed version:  $(if($ver){$ver}else{'unknown'})"
+        "Newest version:     $(if($newer){$avail}else{'the installed one (winget offers nothing newer)'})"
+        ''
+        'Nothing was installed or changed.'
+        $(if($newer){'You can update it with the button below (asks first, then checks the new version).'}else{'If the program does not work, use its own repair option in Windows Settings, Apps, or uninstall it and install it again.'})
+    )
+    $script:upgradeKnown[$id]=[pscustomobject]@{Id=$id;Name=$name;Version=$ver;Available=$avail;Unknown=[bool]$c.Unknown}
+    $acts=New-Object 'System.Collections.Generic.List[object]'
+    if($newer){ $acts.Add(@{Text="Update to $avail";Kind='change';Needs='none';Run=[scriptblock]::Create("Start-ProgramUpdate @('$id')")}) }
+    $acts.Add(@{Text='Show in installed list';Kind='open';Needs='none';Close=$true;Run=[scriptblock]::Create("Show-AppInList '$($name -replace "'","''")'")})
+    $acts.Add(@{Text='Uninstall...';Kind='danger';Needs='none';Run=[scriptblock]::Create("Set-PackageBoxFromResult '$id'; Confirm-PackageAction 'uninstall' '$id' ''")})
+    $verdict=$(if($newer){"Already installed ($ver). A newer version ($avail) is available."}else{"Already installed ($ver) and up to date."})
+    Set-Status $verdict 'warn'
+    Show-ActionResult "Already installed: $name" ($lines -join "`r`n") $verdict 'warn' @{Actions=$acts.ToArray()}
+}
+# Opens the Apps page filtered to the program (falls back to its first word when the full name finds nothing).
+function Show-AppInList([string]$name){
+    $tabs.SelectedTab=$softwareTab
+    $appFilter.Text=$name
+    if($softwareGrid.Rows.Count -eq 0){ $appFilter.Text=($name -split '\s+')[0] }
 }
 function Selected-Candidate {
     if($cleanupGrid.SelectedRows.Count -ne 1){throw 'Select one candidate row first.'}

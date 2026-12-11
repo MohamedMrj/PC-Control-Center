@@ -1,6 +1,6 @@
 # PC management handbook
 
-Personal reference • Windows 11 • PC Control Center 1.13.0 • 11 December 2026
+Personal reference • Windows 11 • PC Control Center 1.13.1 • 11 December 2026
 
 Your setup is intended to make storage predictable, not to eliminate every Windows-managed file. Use this handbook whenever installing an application, creating a project, reclaiming space, or checking where files went. Keep it on C: so it is available without the external drive. This handbook ships with PC Control Center (`App\Docs\Handbook.md`) and is shown in its **Help** tab; it is updated together with the application, so the button guide always matches the installed version. Press **F1** on any dashboard tab to open the matching section.
 
@@ -149,6 +149,8 @@ Label the final setup snapshot `Clean PC - Development Setup Complete`. Keep the
 ### Software
 
 (Sidebar: **Apps**.) Type part of an app's name in **App name or ID** and click **Search**. The matching Winget packages open in a results window with a list under the page: select one and click **Details** to check the publisher, or **Install...** to install it (it puts the ID in the box and asks first, exactly like the Install button). A row whose ID winget shortened with "…" cannot be picked; search with a longer name. You can also put the exact ID (for example `Git.Git`) in the box, click **Details**, verify publisher and package, then **Install** or **Uninstall**. **Update app** updates the app whose ID is in the box to its newest version (it asks first, and says so if there is no update). The install folder is a request to the installer, not a guarantee. Leave it blank normally; clear it before uninstalling. **Install history** opens the before/after records.
+
+**Already installed?** Before every install the app first asks winget, in a few seconds and without changing anything, whether the program is already on this PC (also when you installed it yourself from a website, as long as winget recognises it). If it is, nothing is installed: a window says so, with the installed version and the newest one, and offers **Update to <version>** (only when a newer version exists), **Show in installed list** and **Uninstall...**. If winget still answers "already installed" during an install, the result says *Already installed* with the version it read back, not *Failed*. A program winget does not recognise (some installers downloaded by hand) can still slip through; then the installer itself usually says it is already there.
 
 **Apps that insist on an install folder.** A few packages (Battle.net is one) will not install without a folder, and winget answers with code 0x8A15005F. The app handles this: if you left *Install folder (optional)* empty and the package asks for one, it creates `C:\Software\Apps\<package id>` and retries once (the confirmation window tells you this first). To choose your own place, type or Browse to a folder before clicking Install; then nothing is retried. If an install fails for any other reason, the Activity page now says in plain words what happened and what to do, with the winget code in hex at the end.
 
