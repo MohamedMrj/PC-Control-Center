@@ -1000,7 +1000,7 @@ function New-PageAction([string]$text,[string]$tabVar){ @{Text=$text;Kind='open'
 # Catalog script id -> builder (param: task folder) returning an action spec, or $null.
 $script:resultActionBuilders=@{
     'winget-upgrades'={ param($folder) Get-UpgradeActionSpec $folder }
-    'startup-items'={ param($folder) @{Actions=@((New-PageAction 'Open Startup page' 'startupTab'),(New-OpenAction 'Windows startup settings' 'startupapps'))} }
+    'startup-items'={ param($folder) Get-StartupActionSpec }
     'services-stopped'={ param($folder) @{Actions=@((New-OpenAction 'Open Services' 'services'))} }
     'scheduled-tasks'={ param($folder) @{Actions=@((New-OpenAction 'Open Task Scheduler' 'taskschd'))} }
     'drivers'={ param($folder) @{Actions=@((New-OpenAction 'Open Device Manager' 'devmgmt'))} }
@@ -1009,6 +1009,82 @@ $script:resultActionBuilders=@{
     'recent-errors'={ param($folder) @{Actions=@((New-OpenAction 'Open Event Viewer' 'eventvwr'),(New-OpenAction 'Open Reliability Monitor' 'reliability'))} }
 }
 function Get-ResultActionBuilder([string]$id){ if($script:resultActionBuilders.ContainsKey($id)){ $script:resultActionBuilders[$id] }else{ $null } }
+# Shows a result with actions and keeps it one click away on Activity ("Actions for this result...").
+function Show-ActionResult([string]$title,[string]$text,[string]$verdict,[string]$tone,$spec){
+    Set-ActivityResult $title $text '' $verdict $tone $spec
+    Show-ResultViewer $title $text '' $verdict $tone $spec
+}
+# ---- Startup programs result (1.13.0): tick entries and turn them off or on ----
+# The rows are read from Windows when the result opens (the same reader as the Startup page), so they show the
+# current state. The id is Scope|Kind|Name; Engine\Startup-Action.ps1 re-reads the list and accepts only exact matches.
+function ConvertTo-StartupId($e){ "$($e.Scope)|$($e.Kind)|$($e.Name)" }
+function Get-StartupActionSpec {
+    $entries=@(Get-StartupEntries)
+    $open=@((New-PageAction 'Open Startup page' 'startupTab'),(New-OpenAction 'Windows startup settings' 'startupapps'))
+    if(-not $entries.Count){ return @{Actions=$open} }
+    @{
+        Hint='Tick entries, then Turn off selected or Turn on selected. Reversible: nothing is deleted. This list shows the state right now.'
+        Columns=@('Status','Name','Where','Publisher')
+        Rows=@(foreach($e in @($entries | Sort-Object { if($_.Enabled){0}else{1} },{ $_.Name })){ @{Id=(ConvertTo-StartupId $e);Values=@([string]$e.Status,[string]$e.Name,$(if($e.NeedsAdmin){"$($e.Where) (needs admin)"}else{[string]$e.Where}),[string]$e.Publisher);Checked=$false;InAll=$false} })
+        Actions=@(
+            @{Text='Turn off selected';Kind='change';Needs='selection';Run={ param($ids) Start-StartupChange $ids $false }}
+            @{Text='Turn on selected';Kind='change';Needs='selection';Run={ param($ids) Start-StartupChange $ids $true }}
+        )+$open
+    }
+}
+function Start-StartupChange([string[]]$ids,[bool]$enable){
+    if($null -ne $script:task){ throw 'Another operation is already running.' }
+    $verb=$(if($enable){'on'}else{'off'})
+    $now=@(Get-StartupEntries)
+    $chosen=@(foreach($id in @($ids | Select-Object -Unique)){ $now | Where-Object { (ConvertTo-StartupId $_) -ceq $id } | Select-Object -First 1 })
+    if(-not $chosen.Count){ throw 'None of the ticked entries is in the startup list any more. Run Startup programs again.' }
+    $todo=@($chosen | Where-Object { $_.Enabled -ne $enable })
+    if(-not $todo.Count){ Alert "The ticked entries are already $verb."; return }
+    $admin=@($todo | Where-Object { $_.NeedsAdmin }).Count
+    $lines=New-Object 'System.Collections.Generic.List[string]'
+    $lines.Add("Turn $verb $($todo.Count) startup entr$(if($todo.Count -eq 1){'y'}else{'ies'}):"); $lines.Add('')
+    foreach($e in $todo){ $lines.Add("  $($e.Name)   ($($e.Where))"); $lines.Add("    runs: $($e.Command)") }
+    $skipped=$chosen.Count-$todo.Count
+    if($skipped){ $lines.Add(''); $lines.Add("$skipped ticked entr$(if($skipped -eq 1){'y is'}else{'ies are'}) already $verb and stay as they are.") }
+    $lines.Add('')
+    $lines.Add($(if($enable){'They will start with Windows again.'}else{'They will no longer start with Windows. Nothing is deleted: Turn on undoes it, here or on the Startup page.'}))
+    $lines.Add('Each change is checked by reading it back. An entry that changed since this list was read is left alone.')
+    if($admin){ $lines.Add(''); $lines.Add("$admin of them apply to all users, so Windows asks for administrator permission once for the whole change.") }
+    $r=Show-TextDialog "Turn $verb startup entries?" ($lines -join "`r`n") "Turn $verb $($todo.Count)" ''
+    if(-not $r.OK){ Set-Status 'Nothing was changed.'; return }
+    $cmd='& '+(Quote-PS (Join-Path $engine 'Startup-Action.ps1'))+' -Action '+$(if($enable){'Enable'}else{'Disable'})+' -Entry '+((@($todo | ForEach-Object { Quote-PS (ConvertTo-StartupId $_) })) -join ',')
+    $label="Startup: turn $verb $($todo.Count) entr$(if($todo.Count -eq 1){'y'}else{'ies'})"
+    $script:startupDirty=$true
+    if($admin){ [void](Start-ElevatedTask $label $cmd) }
+    else { Start-Task $label $cmd { param($f) Show-Startup } '' $false $true }
+}
+# ---- Apps search result (1.13.0): install or inspect a package straight from the search ----
+function Get-SearchActionSpec([string]$folder){
+    $f=Join-Path $folder 'SearchResults.json'
+    if(-not (Test-Path -LiteralPath $f)){ return $null }
+    $d=ConvertFrom-Json -InputObject (Get-Content -LiteralPath $f -Raw)
+    $rows=@(foreach($r in @($d.Rows)){ if($null -ne $r -and [string]$r.Id){ $r } })
+    if(-not $rows.Count){ return $null }
+    @{
+        Hint='Select a program, then click Details to check the publisher, or Install... (asks first).'
+        Columns=@('Program','ID','Version','Note')
+        Rows=@(foreach($r in $rows){ $ok=([bool]$r.Selectable -and (Test-WingetId ([string]$r.Id))); @{Id=[string]$r.Id;Values=@([string]$r.Name,[string]$r.Id,[string]$r.Version,[string]$r.Note);Checked=$false;Selectable=$ok;InAll=$false} })
+        Actions=@(
+            @{Text='Install...';Kind='change';Needs='one';Run={ param($ids) Start-SearchInstall $ids[0] }}
+            @{Text='Details';Kind='open';Needs='one';Close=$true;Run={ param($ids) Show-SearchDetails $ids[0] }}
+        )
+    }
+}
+# Both put the exact id in the Apps page's ID box and use the normal Details / Install path (same checks and confirmation).
+function Set-PackageBoxFromResult([string]$id){
+    if(-not (Test-WingetId $id)){ throw "Not a valid package ID: $id" }
+    $package.Text=$id; $script:uninstallSource='id'
+}
+function Show-SearchDetails([string]$id){ Set-PackageBoxFromResult $id; Package-Details }
+function Start-SearchInstall([string]$id){
+    if($null -ne $script:task){ throw 'Another operation is already running.' }
+    Set-PackageBoxFromResult $id; Package-Action 'install'
+}
 # Programs with updates: rows come from Upgrades.json (written by the catalog script), keyed by winget Id.
 function Get-UpgradeActionSpec([string]$folder){
     $f=Join-Path $folder 'Upgrades.json'
@@ -1787,7 +1863,8 @@ function Refresh-Apps {
 function Package-Search {
     $q=$package.Text.Trim()
     if($q -notmatch '^[\w .+-]{2,60}$'){ throw 'Type part of an app name (2 to 60 letters or numbers), for example: firefox' }
-    Start-Task "Search apps: $q" ('. '+(Quote-PS (Join-Path $engine 'Winget.ps1'))+'; & winget.exe search '+(Quote-PS $q)+' --source winget --disable-interactivity; if($LASTEXITCODE -ne 0){throw (Get-WingetFailText $LASTEXITCODE "Search")}') $null '' $false $true
+    # Search-Apps.ps1 saves the rows with their exact ids, so the result can offer Install... and Details (1.13.0).
+    Start-Task "Search apps: $q" ('& '+(Quote-PS (Join-Path $engine 'Search-Apps.ps1'))+' -Query '+(Quote-PS $q)+' -ResultFolder __TASK_FOLDER__') $null '' $false $true { param($folder) Get-SearchActionSpec $folder }
 }
 function Refresh-Cleanup {
     $latest=Get-CompletedAudits | Select-Object -First 1
@@ -2553,31 +2630,51 @@ function Start-JunkPreview {
         $j=ConvertFrom-Json -InputObject (Get-Content -LiteralPath (Join-Path $folder 'Junk.json') -Raw)
         $tempBytes=[long]$j.TempBytes; $binBytes=[long]$j.BinBytes
         if($tempBytes -lt 1MB -and $binBytes -lt 1MB){ Alert "Nothing worth cleaning right now.`r`n`r`nTemporary files: $(Format-Size $tempBytes)`r`nRecycle Bin: $(Format-Size $binBytes)"; return }
+        # 1.13.0: the preview is a result you act on. Tick what to clean, then confirm.
+        $script:junkPlan=$j
         $text=@(
             "Temporary files:  $(Format-Size $tempBytes)   ($([long]$j.TempFiles) files older than $($j.MinAgeDays) days)"
             "Recycle Bin:      $(Format-Size $binBytes)   ($([long]$j.BinItems) items)"
             ''
-            'What happens when you click Clean up:'
-            "  - Only temporary files older than $($j.MinAgeDays) days are removed, from your own Temp folder:"
-            "    $($j.TempRoot)"
+            'Nothing has been removed. Tick what to clean below, then click Clean up selected.'
+            "  - Only temporary files older than $($j.MinAgeDays) days are removed, from your own Temp folder: $($j.TempRoot)"
             '  - Files that a program is still using are skipped, never forced.'
             '  - Your documents, pictures, downloads and desktop are never touched.'
-            '  - Temporary files do not go to the Recycle Bin. They are removed for good, which is safe: programs recreate what they need.'
-            ''
-            'The Recycle Bin is only emptied if you tick the box below. That cannot be undone.'
+            '  - The Recycle Bin is only emptied if you tick it. That cannot be undone.'
         ) -join "`r`n"
-        $answer=Show-TextDialog 'Clean up junk files?' $text 'Clean up' $(if([long]$j.BinItems -gt 0){'Also empty the Recycle Bin (permanent)'}else{''})
-        if(-not $answer.OK){ Set-Status 'Nothing was changed.'; return }
-        $flags=''
-        if([long]$j.TempFiles -eq 0){ $flags+=' -SkipTemp' }
-        if($answer.Checked){ $flags+=' -IncludeRecycleBin' }
-        if($flags -match 'SkipTemp' -and $flags -notmatch 'IncludeRecycleBin'){ Alert 'Nothing to clean: there are no old temporary files, and you did not choose the Recycle Bin.'; return }
-        Start-Task 'Cleaning up junk files' (JunkCommand ('-Action Clean -MinAgeDays '+[int]$j.MinAgeDays+' -ResultFolder __TASK_FOLDER__'+$flags)) {
-            param($f2)
-            $r=ConvertFrom-Json -InputObject (Get-Content -LiteralPath (Join-Path $f2 'JunkResult.json') -Raw)
-            Alert "Done. You freed about $(Format-Size ([long]$r.TempBytes+[long]$r.BinBytes)).`r`n`r`nTemporary files removed: $([long]$r.TempDeleted) ($([long]$r.TempSkipped) skipped because they were in use).`r`nRecycle Bin items removed: $([long]$r.BinItems)."
-        } 'Cancelling is safe. Files already removed stay removed; nothing else is touched.' $true
+        $spec=@{
+            Hint='Tick what to clean, then click Clean up selected. Nothing is removed until you confirm.'
+            Columns=@('What','Size','Items','What happens')
+            Rows=@(
+                @{Id='temp';Values=@('Temporary files',(Format-Size $tempBytes),"$([long]$j.TempFiles) files older than $($j.MinAgeDays) days",'Removed for good; programs recreate what they need. Files in use are skipped.');Checked=([long]$j.TempFiles -gt 0);Selectable=([long]$j.TempFiles -gt 0);InAll=$false}
+                @{Id='bin';Values=@('Recycle Bin',(Format-Size $binBytes),"$([long]$j.BinItems) items",'Emptied permanently. This cannot be undone.');Checked=$false;Selectable=([long]$j.BinItems -gt 0);InAll=$false}
+            )
+            Actions=@(@{Text='Clean up selected';Kind='change';Needs='selection';Run={ param($ids) Start-JunkClean $ids }})
+        }
+        Show-ActionResult 'Junk files' $text "You could free up to $(Format-Size ($tempBytes+$binBytes))." 'good' $spec
     } '' $true
+}
+$script:junkPlan=$null
+function Start-JunkClean([string[]]$ids){
+    if($null -ne $script:task){ throw 'Another operation is already running.' }
+    $j=$script:junkPlan; if(-not $j){ throw 'Click Find junk files first.' }
+    $temp=(@($ids) -contains 'temp') -and [long]$j.TempFiles -gt 0
+    $bin=(@($ids) -contains 'bin') -and [long]$j.BinItems -gt 0
+    if(-not $temp -and -not $bin){ throw 'Tick at least one row.' }
+    $lines=New-Object 'System.Collections.Generic.List[string]'
+    $lines.Add('This will:'); $lines.Add('')
+    if($temp){ $lines.Add("  - Remove temporary files older than $($j.MinAgeDays) days from $($j.TempRoot) (about $(Format-Size ([long]$j.TempBytes))). Files in use are skipped.") }
+    if($bin){ $lines.Add("  - Empty the Recycle Bin: $([long]$j.BinItems) items, about $(Format-Size ([long]$j.BinBytes)). PERMANENT: they cannot be restored afterwards.") }
+    $lines.Add(''); $lines.Add('The folder is checked again when the clean-up runs, so files that became newer in the meantime are kept.')
+    $r=Show-TextDialog 'Clean up junk files?' ($lines -join "`r`n") 'Clean up' ''
+    if(-not $r.OK){ Set-Status 'Nothing was changed.'; return }
+    $flags=$(if(-not $temp){' -SkipTemp'}else{''})+$(if($bin){' -IncludeRecycleBin'}else{''})
+    Start-Task 'Cleaning up junk files' (JunkCommand ('-Action Clean -MinAgeDays '+[int]$j.MinAgeDays+' -ResultFolder __TASK_FOLDER__'+$flags)) {
+        param($f2)
+        $r=ConvertFrom-Json -InputObject (Get-Content -LiteralPath (Join-Path $f2 'JunkResult.json') -Raw)
+        Alert "Done. You freed about $(Format-Size ([long]$r.TempBytes+[long]$r.BinBytes)).`r`n`r`nTemporary files removed: $([long]$r.TempDeleted) ($([long]$r.TempSkipped) skipped because they were in use).`r`nRecycle Bin items removed: $([long]$r.BinItems)."
+    } 'Cancelling is safe. Files already removed stay removed; nothing else is touched.' $true
+    $script:junkPlan=$null
 }
 # ---- Developer caches (official clean commands of each tool) -----------------
 function Start-DevCachePreview {
@@ -2585,20 +2682,40 @@ function Start-DevCachePreview {
     Start-Task 'Checking developer caches (read-only)' ($cmd+' -Action Preview -ResultFolder __TASK_FOLDER__') {
         param($folder)
         $plan=@(ConvertFrom-JsonArray (Get-Content -LiteralPath (Join-Path $folder 'DevCaches.json') -Raw))
-        $ready=@($plan | Where-Object { $_.Status -eq 'Ready' -and [long]$_.Bytes -ge 1MB })
+        $ready=@($plan | Where-Object { Test-DevCacheReady $_ })
         if(-not $ready.Count){ Alert 'No developer cache is large enough to be worth cleaning (or the tools are not installed).'; return }
+        # 1.13.0: the preview is a result you act on. Tick the caches to clean, then confirm.
+        $script:devCachePlan=$plan
+        $total=[long]0; foreach($p in $ready){ $total+=[long]$p.Bytes }
         $lines=@(foreach($p in $ready){ "{0}:  {1}`r`n    runs:  {2}`r`n    {3}" -f $p.Name,(Format-Size ([long]$p.Bytes)),$p.Command,$p.Note })
         $text=(@('These caches can be cleaned with each tool''s own official command:','')+$lines+@('','Nothing is deleted by this app itself. Your projects and source code are never touched.','Caches are rebuilt by the tools when needed; the cost is a re-download.')) -join "`r`n"
-        $answer=Show-TextDialog 'Clean developer caches?' $text 'Clean caches' ''
-        if(-not $answer.OK){ Set-Status 'Nothing was changed.'; return }
-        $ids=(@($ready | ForEach-Object { $_.Id }) -join ',')
-        Start-Task 'Cleaning developer caches' ($cmd+' -Action Clean -Ids '+$ids+' -ResultFolder __TASK_FOLDER__') {
-            param($f2)
-            $r=@(ConvertFrom-JsonArray (Get-Content -LiteralPath (Join-Path $f2 'DevCachesResult.json') -Raw))
-            $freed=[long]0; foreach($x in $r){ $freed+=[long]$x.FreedBytes }
-            Alert "Done. You freed about $(Format-Size $freed)."
-        } 'Cancelling is safe. Each tool finishes or stops on its own.' $true
+        $spec=@{
+            Hint='Tick the caches to clean, then click Clean selected. Each tool cleans its own cache after you confirm.'
+            Columns=@('Cache','Size','Command','Note')
+            Rows=@(foreach($p in $plan){ $ok=(Test-DevCacheReady $p); @{Id=[string]$p.Id;Values=@([string]$p.Name,$(if([long]$p.Bytes){Format-Size ([long]$p.Bytes)}else{'-'}),[string]$p.Command,$(if($ok){[string]$p.Note}elseif($p.Status -eq 'Ready'){'Under 1 MB: not worth cleaning.'}else{[string]$p.Status}));Checked=$ok;Selectable=$ok;InAll=$false} })
+            Actions=@(@{Text='Clean selected';Kind='change';Needs='selection';Run={ param($ids) Start-DevCacheClean $ids }})
+        }
+        Show-ActionResult 'Developer caches' $text "You could free up to $(Format-Size $total)." 'good' $spec
     } '' $true
+}
+function Test-DevCacheReady($p){ $p.Status -eq 'Ready' -and [long]$p.Bytes -ge 1MB }
+$script:devCachePlan=$null
+function Start-DevCacheClean([string[]]$ids){
+    if($null -ne $script:task){ throw 'Another operation is already running.' }
+    if(-not $script:devCachePlan){ throw 'Click Clean dev caches first.' }
+    $chosen=@($script:devCachePlan | Where-Object { (Test-DevCacheReady $_) -and (@($ids) -ccontains [string]$_.Id) })
+    if(-not $chosen.Count){ throw 'Tick at least one cache.' }
+    $lines=@('These commands will run, one per tool:','')+@(foreach($p in $chosen){ "  {0} ({1}):`r`n    {2}" -f $p.Name,(Format-Size ([long]$p.Bytes)),$p.Command })+@('','The app deletes nothing itself, and it measures each cache before and after, so the space shown afterwards is what was really freed.')
+    $r=Show-TextDialog 'Clean developer caches?' ($lines -join "`r`n") "Clean $($chosen.Count) cache(s)" ''
+    if(-not $r.OK){ Set-Status 'Nothing was changed.'; return }
+    $cmd='& '+(Quote-PS (Join-Path $engine 'Dev-Caches.ps1'))+' -Action Clean -Ids '+((@($chosen | ForEach-Object { Quote-PS ([string]$_.Id) })) -join ',')+' -ResultFolder __TASK_FOLDER__'
+    Start-Task 'Cleaning developer caches' $cmd {
+        param($f2)
+        $r=@(ConvertFrom-JsonArray (Get-Content -LiteralPath (Join-Path $f2 'DevCachesResult.json') -Raw))
+        $freed=[long]0; foreach($x in $r){ $freed+=[long]$x.FreedBytes }
+        Alert "Done. You freed about $(Format-Size $freed)."
+    } 'Cancelling is safe. Each tool finishes or stops on its own.' $true
+    $script:devCachePlan=$null
 }
 # ---- System health check (read-only) -----------------------------------------
 function Start-HealthCheck {
@@ -2648,9 +2765,9 @@ function Show-DuplicateOptions {
         @{ Roots=$roots; MinKB=([int]($size.SelectedItem -replace ' MB','')*1024) }
     } finally { $d.Dispose() }
 }
-function Show-KeepRuleDialog([string[]]$roots) {
+function Show-KeepRuleDialog([string[]]$roots,[string]$summary='') {
     $d=New-Object Windows.Forms.Form; $d.Text='Which copy should stay?'; $d.Size=New-Object Drawing.Size(560,400); $d.StartPosition='CenterParent'; $d.Font=$font; $d.FormBorderStyle='FixedDialog'; $d.MaximizeBox=$false; $d.MinimizeBox=$false
-    $l=New-Object Windows.Forms.Label; $l.Text='In every group of identical files, one copy stays. The others go to the Recycle Bin, where you can restore them.'; $l.Location=New-Object Drawing.Point(20,14); $l.Size=New-Object Drawing.Size(510,40)
+    $l=New-Object Windows.Forms.Label; $l.Text=$(if($summary){$summary}else{'In every group of identical files, one copy stays. The others go to the Recycle Bin, where you can restore them.'}); $l.Location=New-Object Drawing.Point(20,14); $l.Size=New-Object Drawing.Size(510,40)
     $mk={ param([string]$t,[int]$y,[bool]$chk) $r=New-Object Windows.Forms.RadioButton; $r.Text=$t; $r.Location=New-Object Drawing.Point(24,$y); $r.Size=New-Object Drawing.Size(500,24); $r.Checked=$chk; $r }
     $rOld=& $mk 'Keep the OLDEST copy (usually the original)' 62 $true
     $rNew=& $mk 'Keep the NEWEST copy' 90 $false
@@ -2681,21 +2798,44 @@ function Start-DuplicateScan {
         $groups=@($d.Groups)
         $scanned=@($d.Roots)
         if(-not $groups.Count){ Alert "No duplicate files found.`r`n`r`nChecked $([long]$d.FilesSeen) files in:`r`n$($scanned -join "`r`n")"; return }
-        $top=@($groups | Sort-Object { [long]$_.Size * (@($_.Files).Count-1) } -Descending | Select-Object -First 15)
-        $lines=@(foreach($g in $top){ $fs=@($g.Files); "{0} each, {1} copies:`r`n{2}" -f (Format-Size ([long]$g.Size)),$fs.Count,((@($fs | ForEach-Object { '    '+$_.Path })) -join "`r`n") })
-        $text=(@("$($groups.Count) group(s) of identical files. You could free about $(Format-Size ([long]$d.WasteBytes)).",'','Largest groups:','')+$lines+@('','Next you choose which copy stays in each group. Nothing is moved until you confirm.','Hard links and files in use are never touched.')) -join "`r`n"
-        $answer=Show-TextDialog 'Duplicate files' $text 'Choose which copy stays...' ''
-        if(-not $answer.OK){ Set-Status 'Nothing was changed.'; return }
-        $keep=Show-KeepRuleDialog $scanned
-        if(-not $keep){ Set-Status 'Nothing was changed.'; return }
-        $args2=' -Action Remove -GroupsFile '+(Quote-PS $file)+' -KeepRule '+$keep.Rule+' -ResultFolder __TASK_FOLDER__'
-        if($keep.Folder){ $args2+=' -PreferFolder '+(Quote-PS $keep.Folder) }
-        Start-Task 'Moving extra copies to the Recycle Bin' ($cmd+$args2) {
-            param($f2)
-            $r=ConvertFrom-Json -InputObject (Get-Content -LiteralPath (Join-Path $f2 'DuplicatesResult.json') -Raw)
-            Alert "Done. $([long]$r.Moved) file(s) moved to the Recycle Bin (about $(Format-Size ([long]$r.FreedBytes))).`r`n`r`nLeft alone because they changed or were unsafe: $([long]$r.Refused).`r`nSpace is freed when you empty the Recycle Bin."
-        } 'Cancelling is safe. Files already moved can be restored from the Recycle Bin.' $true
+        $sorted=@($groups | Sort-Object { [long]$_.Size * (@($_.Files).Count-1) } -Descending)
+        $lines=@(foreach($g in @($sorted | Select-Object -First 15)){ $fs=@($g.Files); "{0} each, {1} copies:`r`n{2}" -f (Format-Size ([long]$g.Size)),$fs.Count,((@($fs | ForEach-Object { '    '+$_.Path })) -join "`r`n") })
+        $text=(@("$($groups.Count) group(s) of identical files. You could free about $(Format-Size ([long]$d.WasteBytes)).",'','Largest groups:','')+$lines+@('','Tick the groups to tidy below, then click Move extra copies. You choose which copy stays next; nothing is moved until you confirm.','Hard links and files in use are never touched.')) -join "`r`n"
+        # 1.13.0: the scan is a result you act on. Each row is a group (id = SHA-256 of its content).
+        $script:dupScan=@{File=$file;Folder=$folder;Roots=$scanned;Count=$groups.Count;Sizes=@{}}
+        foreach($g in $groups){ $script:dupScan.Sizes[[string]$g.Hash]=[long]$g.Size*(@($g.Files).Count-1) }
+        $spec=@{
+            Hint='Every group is ticked. Untick groups to leave alone, then click Move extra copies. One copy of each group always stays.'
+            Columns=@('Size each','Copies','Could free','Files')
+            Rows=@(foreach($g in $sorted){ $fs=@($g.Files); @{Id=[string]$g.Hash;Values=@((Format-Size ([long]$g.Size)),[string]$fs.Count,(Format-Size ([long]$g.Size*($fs.Count-1))),((@($fs | ForEach-Object { [string]$_.Path })) -join '  |  '));Checked=$true;InAll=$true} })
+            Actions=@(@{Text='Move extra copies...';Kind='change';Needs='selection';Run={ param($ids) Start-DuplicateRemove $ids }})
+        }
+        Show-ActionResult 'Duplicate files' $text "$($groups.Count) group(s); you could free about $(Format-Size ([long]$d.WasteBytes))." 'good' $spec
     } '' $true
+}
+$script:dupScan=$null
+function Start-DuplicateRemove([string[]]$ids){
+    if($null -ne $script:task){ throw 'Another operation is already running.' }
+    $s=$script:dupScan; if(-not $s){ throw 'Click Find duplicate files first.' }
+    $ids=@(@($ids) | Where-Object { $_ -match '^[0-9A-Fa-f]{64}$' -and $s.Sizes.ContainsKey($_) } | Select-Object -Unique)
+    if(-not $ids.Count){ throw 'Tick at least one group.' }
+    $free=[long]0; foreach($h in $ids){ $free+=[long]$s.Sizes[$h] }
+    $keep=Show-KeepRuleDialog $s.Roots "$($ids.Count) of $($s.Count) group(s) chosen, about $(Format-Size $free) to free. In every group one copy stays; the others go to the Recycle Bin, where you can restore them."
+    if(-not $keep){ Set-Status 'Nothing was changed.'; return }
+    $args2=' -Action Remove -GroupsFile '+(Quote-PS $s.File)+' -KeepRule '+$keep.Rule+' -ResultFolder __TASK_FOLDER__'
+    if($keep.Folder){ $args2+=' -PreferFolder '+(Quote-PS $keep.Folder) }
+    # Only some groups: their ids go in a file next to the scan result (too many for a command line).
+    if($ids.Count -lt $s.Count){
+        $chosenFile=Join-Path $s.Folder 'ChosenGroups.txt'
+        Set-Content -LiteralPath $chosenFile -Value $ids -Encoding ASCII
+        $args2+=' -HashesFile '+(Quote-PS $chosenFile)
+    }
+    Start-Task 'Moving extra copies to the Recycle Bin' ('& '+(Quote-PS (Join-Path $engine 'Find-Duplicates.ps1'))+$args2) {
+        param($f2)
+        $r=ConvertFrom-Json -InputObject (Get-Content -LiteralPath (Join-Path $f2 'DuplicatesResult.json') -Raw)
+        Alert "Done. $([long]$r.Moved) file(s) moved to the Recycle Bin (about $(Format-Size ([long]$r.FreedBytes))).`r`n`r`nLeft alone because they changed or were unsafe: $([long]$r.Refused).`r`nSpace is freed when you empty the Recycle Bin."
+    } 'Cancelling is safe. Files already moved can be restored from the Recycle Bin.' $true
+    $script:dupScan=$null
 }
 # ---- Leftovers (report only) ---------------------------------------------------
 $script:leftoverPaths=@()
@@ -2968,11 +3108,23 @@ function Copy-PackageList {
 }
 function Cleanup-Action([bool]$apply){
     $path=Selected-Candidate
+    if($apply){ Start-CleanupDelete $path; return }
     Assert-ExternalPath $path
-    if($apply -and -not (Ask "Permanently delete this project dependency directory?`r`n`r`n$path`r`n`r`nThis bypasses the Recycle Bin. Close related apps and ensure your dependencies can be rebuilt and any unique files are backed up. The engine will revalidate the path.")){return}
-    $cmd='& '+(Quote-PS (Join-Path $engine 'Cleanup-PC.ps1'))+' -Path '+(Quote-PS $path)
-    if($apply){$cmd+=' -Apply -Confirm:$false -DashboardConfirmed'}
-    Start-Task $(if($apply){'Cleanup deletion'}else{'Cleanup preview'}) $cmd $null '' $false $true
+    $script:cleanupPreviewPath=$path
+    # 1.13.0: a preview the engine accepted gets a Delete button in its result (same confirmation as Delete selected).
+    Start-Task 'Cleanup preview' ('& '+(Quote-PS (Join-Path $engine 'Cleanup-PC.ps1'))+' -Path '+(Quote-PS $path)) $null '' $false $true {
+        param($folder)
+        @{Actions=@(@{Text='Delete this folder permanently...';Kind='danger';Needs='none';Run={ param($ids) Start-CleanupDelete $script:cleanupPreviewPath }})}
+    }
+}
+$script:cleanupPreviewPath=''
+function Start-CleanupDelete([string]$path){
+    if($null -ne $script:task){ throw 'Another operation is already running.' }
+    if(-not $path){ throw 'Preview a folder first.' }
+    Assert-ExternalPath $path
+    if(-not (Ask "Permanently delete this project dependency directory?`r`n`r`n$path`r`n`r`nThis bypasses the Recycle Bin. Close related apps and ensure your dependencies can be rebuilt and any unique files are backed up. The engine will revalidate the path.")){return}
+    $cmd='& '+(Quote-PS (Join-Path $engine 'Cleanup-PC.ps1'))+' -Path '+(Quote-PS $path)+' -Apply -Confirm:$false -DashboardConfirmed'
+    Start-Task 'Cleanup deletion' $cmd $null '' $false $true
 }
 # ---- Help & Documentation ------------------------------------------------
 $script:helpSections=@(); $script:helpShown=@(); $script:helpCurrent=$null
@@ -3264,6 +3416,33 @@ if($env:PCC_SMOKE_RESULT){
             if($script:smokeView -notmatch 'rows=3 ' -or $script:smokeView -notmatch 'selected=A\.B\+C\.D ' -or $script:smokeView -notmatch 'all=A\.B ' -or $script:smokeView -notmatch 'emptySelectionEnabled=False' -or $script:smokeView -notmatch 'busy=\[change=False open=True\]' -or $script:smokeView -notmatch 'pinnedLocked=True' -or $script:smokeView -notmatch 'role=change' -or $script:smokeRan){ $lines.Add('ACTIONS FAIL grid or buttons') }
             $u=Get-UpgradeActionSpec $env:TEMP; $lines.Add("ACTIONS SPEC missing-file=$($null -eq $u) builders=$($script:resultActionBuilders.Count)")
         }catch{ $script:ViewerShownHook=$null; $lines.Add("ACTIONS FAIL $($_.Exception.Message)") }
+        # Result actions (1.13.0): startup spec from the live list (read-only), search spec from a fake result, clean-up guards.
+        try{
+            $ss=Get-StartupActionSpec; $live=@(Get-StartupEntries).Count; $srows=@(Get-SpecValue $ss 'Rows' @())
+            $idsOk=(@($srows | Where-Object { ([string]$_.Id).Split([char[]]@('|'),3).Count -ne 3 }).Count -eq 0)
+            $acts=(@($ss.Actions | ForEach-Object { $_.Text }) -join ',')
+            $lines.Add("STARTUPSPEC OK rows=$($srows.Count) live=$live idsOk=$idsOk actions=[$acts]")
+            if($srows.Count -ne $live -or -not $idsOk -or $acts -notmatch '^Turn off selected,Turn on selected,Open Startup page'){ $lines.Add('STARTUPSPEC FAIL') }
+            $sf=Join-Path $env:TEMP ('pcc-smoke-search-'+[guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path $sf)
+            ConvertTo-Json ([pscustomobject]@{Query='git';Rows=@([pscustomobject]@{Name='Git';Id='Git.Git';Version='2.47';Selectable=$true;Note=''},[pscustomobject]@{Name='Long';Id=('Vendor.Long'+[char]0x2026);Version='1';Selectable=$false;Note='shortened'})}) -Depth 4 | Set-Content -LiteralPath (Join-Path $sf 'SearchResults.json') -Encoding UTF8
+            $sp=Get-SearchActionSpec $sf; Remove-Item -LiteralPath $sf -Recurse -Force
+            $script:smokeView=''; $script:smokeRan=$false
+            $script:ViewerShownHook={ param($dlg)
+              try{
+                $g=$dlg.Tag.Grid; $bs=$dlg.Tag.Buttons.ToArray()
+                $g.CurrentCell=$g.Rows[0].Cells[1]; Update-ActionButtons $dlg; $one=(@(Get-ActionIds $g $dlg.Tag.Spec 'one') -join '+'); $en0="$($bs[0].Enabled)"
+                $g.CurrentCell=$g.Rows[1].Cells[1]; Update-ActionButtons $dlg; $en1="$($bs[0].Enabled)"
+                $script:smokeView="rows=$($g.Rows.Count) one=$one installOnGood=$en0 installOnShortened=$en1 locked=$($g.Rows[1].Cells['Pick'].ReadOnly) role=$($bs[0].Name)"
+              }catch{ $script:smokeView="hook error: $($_.Exception.Message)" } finally { $dlg.DialogResult='Cancel'; $dlg.Close() }
+            }
+            Show-ResultViewer 'Smoke search' "Name Id`r`n-------`r`nGit  Git.Git" '' 'Done' 'good' $sp
+            $script:ViewerShownHook=$null
+            $lines.Add("SEARCHSPEC OK $($script:smokeView)")
+            if($script:smokeView -notmatch 'rows=2 ' -or $script:smokeView -notmatch 'one=Git\.Git ' -or $script:smokeView -notmatch 'installOnGood=True' -or $script:smokeView -notmatch 'installOnShortened=False' -or $script:smokeView -notmatch 'locked=True' -or $script:smokeView -notmatch 'role=change'){ $lines.Add('SEARCHSPEC FAIL') }
+            $guards=@(foreach($c in @({ Start-JunkClean @('temp') },{ Start-DevCacheClean @('uv') },{ Start-DuplicateRemove @(('A'*64)) },{ Start-CleanupDelete '' })){ try{ & $c; 'ran' }catch{ $_.Exception.Message } })
+            $lines.Add("CLEANGUARDS OK [$($guards -join ' | ')]")
+            if(@($guards | Where-Object { $_ -notmatch 'first' }).Count){ $lines.Add('CLEANGUARDS FAIL a clean-up ran without its preview') }
+        }catch{ $script:ViewerShownHook=$null; $lines.Add("SPEC113 FAIL $($_.Exception.Message)") }
         # Back navigation (1.12.0).
         try{
             Set-AdvancedMode $false $false

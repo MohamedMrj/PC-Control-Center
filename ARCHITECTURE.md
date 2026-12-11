@@ -23,6 +23,8 @@
 | `Engine\PackagesOnline.ps1` | Optional single-package version lookup (pypi.org / registry.npmjs.org); only used by the Check online button after confirmation |
 | `Engine\Scripts.ps1`, `Engine\Run-Script.ps1` | Fixed catalog of Scripts-page tools (id, group, risk, admin flag, description, command, body). `Run-Script.ps1` runs one entry by exact id, in the background worker or, for administrator scripts, in an elevated console with a transcript in `Logs\Scripts` |
 | `Engine\Wifi.ps1`, `Engine\Wifi-Action.ps1` | Read-only Wi-Fi analysis: `netsh wlan` parsers (English and Swedish), channel congestion and advice, profile security rules, ping statistics, subnet sweep list. `Wifi-Action.ps1` is the worker entry point and writes `WifiResult.json` (title, verdict, columns, rows) for the page grid |
+| `Engine\Search-Apps.ps1` | Worker entry for Apps, Search: read-only `winget search` in the winget source, writes `SearchResults.json` with exact ids for the result's Install... and Details |
+| `Engine\StartupManager.ps1`, `Engine\Startup-Action.ps1` | Startup entries (Run keys, Startup folders) and their StartupApproved flag. `Startup-Action.ps1` turns one entry (`-Scope -Kind -Name`) or several (`-Entry 'Scope|Kind|Name',...`) off or on and verifies each |
 | `Engine\Help.ps1` | Parses `Docs\Handbook.md` into sections and commands; maps tabs to topics |
 | `Engine\Audit-PC.ps1` | Read-only storage audit (full, or `-LocalOnly` for C: only) |
 | `Engine\Cleanup-PC.ps1` | Guarded deletion of one regeneratable dependency folder |
@@ -45,6 +47,8 @@ spec = @{ Hint; Columns; Rows=@(@{Id; Values; Checked; Selectable; InAll}); Acti
 viewer: page (inert HTML) + DataGridView with a Pick checkbox column + buttons in the bottom bar
 click change -> window closes -> Run(ids): confirmation (exact commands) -> ONE worker task -> engine re-validates
 ```
+
+1.13.0 adds three sources of action specs. Apps search runs `Engine\Search-Apps.ps1`, which writes `SearchResults.json` (`ConvertFrom-WingetSearchText`, columns by position from the header). The Startup programs builder (`Get-StartupActionSpec`) reads the live list with `Get-StartupEntries` when the result opens, so the rows show the current state; the catalog script itself stays read-only. The clean-up previews (junk, dev caches, duplicates) call `Show-ActionResult` from their success handler and keep the preview in `$script:junkPlan`, `$script:devCachePlan` or `$script:dupScan` until it is used once. Chosen duplicate groups are written to `ChosenGroups.txt` next to the scan result (`-HashesFile`), because hundreds of ids do not fit on a command line.
 
 `ResultView.ps1` stays a pure text-to-HTML renderer; actions never read display text. Catalog scripts save rows with `Save-CatalogResult` (Run-Script passes `-ResultFolder`); `$script:resultActionBuilders` in the dashboard maps a catalog id to its builder. Open actions go through `Open-WindowsTool`, a fixed list.
 
@@ -110,3 +114,4 @@ Restore               -> archive vs manifest listing -> Copy-TreeVerified (hash 
 13. The worker's `Output.txt` and `Errors.txt` are written in the console code page (OEM, for example 850), not ANSI. Read them with `Read-TaskLog` / `Read-TaskErrors` (they use the `OutputCodePage.txt` the worker records), never with `Get-Content`.
 14. Windows PowerShell's `Format-Table` dashes are only as long as the header, and number columns are right-aligned, so a value can start left of its dashes. `Get-ResultColumnBounds` finds the real boundary in the blank gap between dash runs.
 15. PowerShell resolves variables dynamically: an event handler (the task timer, a click) that runs while a modal window is open sees that window's function locals first. A parameter named `$status` in the results window once hid the status-bar label from the timer ("The property 'Text' cannot be found"). The timer and helpers use `$script:status`; do not give dialog functions parameters or locals named after script-level controls (a test checks `$status`).
+16. `'a|b'.Split([char]'|', 3)` does not limit the parts to 3: PowerShell binds `Split(params char[])` and reads 3 as a second separator character. Use `.Split([char[]]@('|'), 3)` (a test checks `Startup-Action.ps1`).

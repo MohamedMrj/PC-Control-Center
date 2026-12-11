@@ -184,6 +184,30 @@ function Get-WingetUpgrades([string]$WingetPath) {
     [pscustomobject]@{ Text = $text; Rows = $rows }
 }
 
+# Rows of "winget search --source winget": Name, Id, Version, Selectable and a Note. Columns come from the
+# header (Name Id Version [Match] [Source], any language), so only their order is used. The search is limited
+# to the winget source, so every row is from it. A row whose id winget cut short (it ends in an ellipsis)
+# cannot be installed from the result.
+function ConvertFrom-WingetSearchText([string]$Text) {
+    foreach ($t in @(ConvertFrom-WingetTables $Text)) {
+        if ($t.Columns.Count -lt 3) { continue }
+        foreach ($r in $t.Rows) {
+            $name = $r[0]; $id = $r[1]; $ver = $r[2]
+            if (-not $id) { continue }
+            $ok = (Test-WingetId $id)
+            [pscustomobject]@{ Name = $name; Id = $id; Version = $ver; Selectable = $ok; Note = $(if ($ok) { '' } else { 'winget shortened this ID. Search with a longer name to install it.' }) }
+        }
+    }
+}
+
+# Runs winget search (read-only) and returns @{ Text; Code; Rows }.
+function Search-WingetPackages([string]$Query, [string]$WingetPath) {
+    if ($Query -notmatch '^[\w .+-]{2,60}$') { throw 'Type part of an app name (2 to 60 letters or numbers), for example: firefox' }
+    $w = Get-WingetExe $WingetPath
+    $text = (& $w search $Query --source winget --accept-source-agreements --disable-interactivity 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+    [pscustomobject]@{ Text = $text; Code = $LASTEXITCODE; Rows = @(ConvertFrom-WingetSearchText $text) }
+}
+
 # Installed version of one package as winget sees it ($null when it is not installed).
 function ConvertFrom-WingetListVersion([string]$Text, [string]$Id) {
     foreach ($t in @(ConvertFrom-WingetTables $Text)) {

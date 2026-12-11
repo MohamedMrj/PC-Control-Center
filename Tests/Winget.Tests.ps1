@@ -166,7 +166,9 @@ Describe 'winget failure text for search and details' {
     }
     It 'dashboard search and details tasks use it' {
         $d = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'Dashboard.ps1') -Raw
-        $d.Contains('Get-WingetFailText $LASTEXITCODE "Search"') | Should Be $true
+        # Search runs through Engine\Search-Apps.ps1 since 1.13.0.
+        (Get-Content -LiteralPath "$engine\Search-Apps.ps1" -Raw).Contains("Get-WingetFailText `$r.Code 'Search'") | Should Be $true
+        $d.Contains("Search-Apps.ps1'))+' -Query '") | Should Be $true
         $d.Contains('Get-WingetFailText $LASTEXITCODE "Package details"') | Should Be $true
     }
 }

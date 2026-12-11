@@ -9,7 +9,10 @@ param(
     [string]$ResultFolder,
     [string]$GroupsFile,
     [ValidateSet('Oldest','Newest','ShortestPath','PreferFolder')][string]$KeepRule = 'Oldest',
-    [string]$PreferFolder = ''
+    [string]$PreferFolder = '',
+    # Optional: only these groups (SHA-256 of their content, as in the scan result), one per line in a file
+    # (a file, because hundreds of ids would not fit on a command line). Empty = every group.
+    [string]$HashesFile = ''
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Common.ps1"
@@ -27,6 +30,14 @@ if ($Action -eq 'Scan') {
 if (-not $GroupsFile -or -not (Test-Path -LiteralPath $GroupsFile -PathType Leaf)) { throw 'The scan result is missing. Scan again.' }
 $data = ConvertFrom-Json -InputObject (Get-Content -LiteralPath $GroupsFile -Raw)
 $groups = @(foreach ($g in $data.Groups) { [pscustomobject]@{ Hash = [string]$g.Hash; Size = [long]$g.Size; Files = @(foreach ($f in $g.Files) { [pscustomobject]@{ Path = [string]$f.Path; Modified = [string]$f.Modified } }) } })
+if ($HashesFile) {
+    if (-not (Test-Path -LiteralPath $HashesFile -PathType Leaf)) { throw 'The list of chosen groups is missing. Scan again.' }
+    $Hashes = @(Get-Content -LiteralPath $HashesFile | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if (-not $Hashes.Count) { throw 'No groups were chosen.' }
+    foreach ($h in $Hashes) { if ($h -notmatch '^[0-9A-Fa-f]{64}$') { throw "Not a valid group id: $h" } }
+    $groups = @($groups | Where-Object { $Hashes -contains $_.Hash })
+    if (-not $groups.Count) { throw 'None of the chosen groups is in the scan result. Scan again.' }
+}
 & $say "Moving extra copies to the Recycle Bin. One copy of every group stays (rule: $KeepRule). Each file is re-checked first."
 $res = Remove-DuplicateExtras -Groups $groups -Progress $say -KeepRule $KeepRule -PreferFolder $PreferFolder
 if ($ResultFolder) { Save-Json $res (Join-Path $ResultFolder 'DuplicatesResult.json') }

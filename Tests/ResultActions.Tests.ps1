@@ -206,3 +206,125 @@ Describe 'Result actions: source rules' {
         $block | Should Not Match 'Remove-Item'
     }
 }
+
+# ---- 1.13.0: install from search, startup changes from the result, clean-up previews as results ----
+Describe 'winget search parsing (1.13.0)' {
+    . "$engine\Winget.ps1"
+    $ell = [string][char]0x2026
+    $en = @"
+   -   `r   \   `r
+Name                 Id                          Version   Match
+-------------------------------------------------------------------
+Mozilla Firefox      Mozilla.Firefox             133.0     Tag: firefox
+Firefox Developer    Mozilla.Firefox.DeveloperE$ell 134.0b9
+Firefox Nightly      Mozilla.Firefox.Nightly     135.0a1   Moniker: firefox-nightly
+"@
+    $rows = @(ConvertFrom-WingetSearchText $en)
+    It 'reads name, id and version from the header positions' {
+        $rows.Count | Should Be 3
+        $rows[0].Id | Should Be 'Mozilla.Firefox'; $rows[0].Name | Should Be 'Mozilla Firefox'; $rows[0].Version | Should Be '133.0'
+        $rows[2].Id | Should Be 'Mozilla.Firefox.Nightly'
+    }
+    It 'cannot install a row whose id winget shortened' {
+        $rows[1].Selectable | Should Be $false
+        $rows[1].Note | Should Match 'shortened'
+        $rows[0].Selectable | Should Be $true
+    }
+    It 'works with Swedish headers and without a Match column' {
+        $sv = "Namn        ID              Version`n" + ('-' * 40) + "`nGit         Git.Git         2.47.1`n"
+        $r = @(ConvertFrom-WingetSearchText $sv)
+        $r.Count | Should Be 1; $r[0].Id | Should Be 'Git.Git'; $r[0].Version | Should Be '2.47.1'
+    }
+    It 'returns nothing for empty or table-less text' {
+        @(ConvertFrom-WingetSearchText '').Count | Should Be 0
+        @(ConvertFrom-WingetSearchText 'No package found matching input criteria.').Count | Should Be 0
+    }
+}
+
+Describe 'Search-Apps.ps1 with a fake winget (1.13.0)' {
+    $fakeDir = Join-Path $TestDrive 'fakesearch'; New-Item -ItemType Directory $fakeDir | Out-Null
+    $ok = Join-Path $fakeDir 'winget-ok.cmd'
+    [IO.File]::WriteAllText($ok, "@echo off`r`necho %* > `"%~dp0args.txt`"`r`necho Name      Id        Version`r`necho ------------------------------`r`necho Git       Git.Git   2.47.1`r`nexit /b 0`r`n")
+    $none = Join-Path $fakeDir 'winget-none.cmd'; [IO.File]::WriteAllText($none, "@echo off`r`necho No package found matching input criteria.`r`nexit /b -1978335212`r`n")
+    $out = Join-Path $TestDrive 'searchout'; New-Item -ItemType Directory $out | Out-Null
+    $run = { param($q, $w) $ErrorActionPreference = 'Continue'; & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$engine\Search-Apps.ps1" -Query $q -ResultFolder $out -WingetPath $w 2>&1 | Out-String }
+    It 'saves the rows with exact ids and searches only the winget source' {
+        $text = & $run 'git' $ok
+        $LASTEXITCODE | Should Be 0
+        $d = Get-Content (Join-Path $out 'SearchResults.json') -Raw | ConvertFrom-Json
+        @($d.Rows)[0].Id | Should Be 'Git.Git'
+        (Get-Content (Join-Path $fakeDir 'args.txt') -Raw) | Should Match '^search git --source winget'
+    }
+    It 'fails with a plain sentence when nothing is found' {
+        $text = & $run 'nothing-here' $none
+        $LASTEXITCODE | Should Not Be 0
+        $text | Should Match 'Search'
+    }
+    It 'refuses a query that is not plain text (nothing runs)' {
+        Remove-Item (Join-Path $fakeDir 'args.txt') -ErrorAction SilentlyContinue
+        $text = & $run 'git; calc' $ok
+        $LASTEXITCODE | Should Not Be 0
+        Test-Path (Join-Path $fakeDir 'args.txt') | Should Be $false
+    }
+}
+
+Describe 'Startup-Action.ps1 with several entries (1.13.0, read-only cases)' {
+    # Only entries that do not exist or are malformed: the script must refuse them without changing anything.
+    $missing = 'User|Run|PccNoSuchEntry-' + [guid]::NewGuid().ToString('N')
+    $err = ''
+    try { & "$engine\Startup-Action.ps1" -Action Disable -Entry $missing, 'Bogus|Run|x', 'User|Nope|x', 'no-separators' -ResultFolder $TestDrive 6>$null } catch { $err = $_.Exception.Message }
+    It 'refuses unknown and malformed entries and reports failure honestly' {
+        $err | Should Match '4 of 4 startup change\(s\) failed'
+        $d = Get-Content (Join-Path $TestDrive 'StartupResult.json') -Raw | ConvertFrom-Json
+        @($d.Rows).Count | Should Be 4
+        @($d.Rows | Where-Object { $_.Result -ne 'Failed' }).Count | Should Be 0
+        @($d.Rows)[0].Note | Should Match 'No longer in the startup list'
+        @($d.Rows)[1].Note | Should Match 'Not a valid'
+    }
+    It 'keeps the name whole when it contains the separator' {
+        $p = 'User|Run|a|b'.Split([char[]]@('|'), 3); $p[2] | Should Be 'a|b'
+        $src = [IO.File]::ReadAllText("$engine\Startup-Action.ps1"); $src.Contains("Split([char[]]@('|'), 3)") | Should Be $true
+    }
+}
+
+Describe 'Duplicate removal limited to chosen groups (1.13.0)' {
+    $src = Join-Path $TestDrive 'dups'; New-Item -ItemType Directory $src | Out-Null
+    $groupsFile = Join-Path $TestDrive 'Duplicates.json'
+    $h1 = 'A' * 64; $h2 = 'B' * 64
+    ConvertTo-Json ([pscustomobject]@{ Groups = @([pscustomobject]@{ Hash = $h1; Size = 1; Files = @() }, [pscustomobject]@{ Hash = $h2; Size = 1; Files = @() }) }) -Depth 5 | Set-Content $groupsFile -Encoding UTF8
+    $run = { param($hf) $ErrorActionPreference = 'Continue'; & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$engine\Find-Duplicates.ps1" -Action Remove -GroupsFile $groupsFile -HashesFile $hf 2>&1 | Out-String }
+    It 'refuses a group id that is not a SHA-256' {
+        $f = Join-Path $TestDrive 'bad.txt'; Set-Content $f 'not-a-hash'
+        $t = & $run $f; $LASTEXITCODE | Should Not Be 0; $t | Should Match 'Not a valid group id'
+    }
+    It 'refuses when none of the chosen groups is in the scan result' {
+        $f = Join-Path $TestDrive 'other.txt'; Set-Content $f ('C' * 64)
+        $t = & $run $f; $LASTEXITCODE | Should Not Be 0; $t | Should Match 'None of the chosen groups'
+    }
+    It 'refuses a missing list file' {
+        $t = & $run (Join-Path $TestDrive 'missing.txt'); $LASTEXITCODE | Should Not Be 0; $t | Should Match 'missing'
+    }
+}
+
+Describe 'Result actions 1.13.0: source rules' {
+    $dash = [IO.File]::ReadAllText((Join-Path $app 'Dashboard.ps1'))
+    It 'search, startup and clean-up results act on ids through the existing engines' {
+        $dash | Should Match "'startup-items'=\{ param\(\`$folder\) Get-StartupActionSpec \}"
+        $dash | Should Match "Search-Apps\.ps1'\)\)\+' -Query '"
+        $dash | Should Match "Startup-Action\.ps1'\)\)\+' -Action '.+' -Entry '"
+        $dash | Should Match "Dev-Caches\.ps1'\)\)\+' -Action Clean -Ids '"
+    }
+    It 'every new change action confirms before it starts a task' {
+        foreach ($fn in @('Start-StartupChange', 'Start-JunkClean', 'Start-DevCacheClean', 'Start-DuplicateRemove', 'Start-CleanupDelete')) {
+            $i = $dash.IndexOf("function $fn"); $i | Should BeGreaterThan 0
+            $j = $dash.IndexOf("`nfunction ", $i + 10); $block = $dash.Substring($i, $j - $i)
+            $confirm = [regex]::Match($block, 'Show-TextDialog|Ask |Show-KeepRuleDialog').Index
+            $start = [regex]::Match($block, 'Start-(Elevated)?Task ').Index
+            $confirm | Should BeGreaterThan 0
+            $start | Should BeGreaterThan $confirm
+        }
+    }
+    It 'search install goes through the normal Install path (same checks and confirmation)' {
+        $dash | Should Match "function Start-SearchInstall[^\n]*\n[^\n]*\n\s+Set-PackageBoxFromResult \`$id; Package-Action 'install'"
+    }
+}
