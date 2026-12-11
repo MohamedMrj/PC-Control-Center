@@ -918,11 +918,17 @@ function Start-FileIndexBuild([bool]$manual){
 function Complete-FindJob {
     $j=$script:findJob; $script:findJob=$null
     if($j.Error){
+        if($j -eq $script:findAdminLoad){ $script:findAdminLoad=$null; Set-Status "The administrator scan finished, but its index could not be loaded. $($j.Error)" 'warn' }
         if($j.IsLoad){ Start-FileIndexBuild $false }   # unreadable or old-format file: build a new one
         else{ Set-Status "Find files: the index could not be built. $($j.Error)" 'warn' }
         Update-FindState; return
     }
     if($null -eq $j.Result){ Update-FindState; return }   # cancelled
+    if($j -eq $script:findAdminLoad){
+        $before=$(if($script:findIndex){$script:findIndex.Count}else{0}); $more=$j.Result.Count-$before
+        Set-Status ('Protected folders are now searchable: {0:N0} files and folders in the index{1}.' -f $j.Result.Count,$(if($before -and $more -gt 0){' ({0:N0} more than before)' -f $more}else{''})) 'good'
+        $script:findAdminLoad=$null
+    }
     $script:findIndex=$j.Result
     if(-not $j.IsLoad){ $script:findOverlay.ClearBefore($j.StartedUtc); if($j -eq $script:findManualJob){ Set-Status 'File index refreshed.' 'good' } }
     $roots=[string[]]$script:findIndex.Roots
@@ -939,7 +945,7 @@ function Complete-FindJob {
         if($age -gt 10 -or -not $same){ Start-FileIndexBuild $false }
     }
 }
-$script:findManualJob=$null
+$script:findManualJob=$null; $script:findAdminLoad=$null
 function Get-FoundPath {
     if($findGrid.SelectedRows.Count -ne 1){ throw 'Select a file or folder in the list first.' }
     [string]$findGrid.SelectedRows[0].Cells['Path'].Value
@@ -994,7 +1000,7 @@ $findPoll.Add_Tick({
         if(-not $script:findStarted){ return }
         $onPage=($tabs.SelectedTab -eq $findTab)
         if($script:findJob){ if($script:findJob.Done){ Complete-FindJob }elseif($onPage){ Update-FindState } }
-        if($script:findReloadWanted -and $null -eq $script:findJob){ $script:findReloadWanted=$false; $script:findJob=[PCC.IndexJob]::StartLoad((Get-FileIndexPath)); Set-Status 'Loading the index from the administrator scan...' }
+        if($script:findReloadWanted -and $null -eq $script:findJob){ $script:findReloadWanted=$false; $script:findJob=[PCC.IndexJob]::StartLoad((Get-FileIndexPath)); $script:findAdminLoad=$script:findJob; Set-Status 'Loading the index from the administrator scan...' }
         if($script:findIndex -and $null -eq $script:findJob -and $script:findOverlay.RebuildRequested -and -not (Test-ElevatedTaskRunning)){
             $wait=$(if($script:findOverlay.Stale){2}else{10})
             if(((Get-Date)-$script:findLastBuild).TotalMinutes -ge $wait){ Start-FileIndexBuild $false }

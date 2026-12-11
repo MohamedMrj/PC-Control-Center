@@ -274,7 +274,7 @@ Describe 'Startup-Action.ps1 with several entries (1.13.0, read-only cases)' {
     $err = ''
     try { & "$engine\Startup-Action.ps1" -Action Disable -Entry $missing, 'Bogus|Run|x', 'User|Nope|x', 'no-separators' -ResultFolder $TestDrive 6>$null } catch { $err = $_.Exception.Message }
     It 'refuses unknown and malformed entries and reports failure honestly' {
-        $err | Should Match '4 of 4 startup change\(s\) failed'
+        $err | Should Match '4 of 4 startup changes failed'
         $d = Get-Content (Join-Path $TestDrive 'StartupResult.json') -Raw | ConvertFrom-Json
         @($d.Rows).Count | Should Be 4
         @($d.Rows | Where-Object { $_.Result -ne 'Failed' }).Count | Should Be 0

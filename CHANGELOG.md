@@ -17,7 +17,8 @@
   - the overlay (new, changed, deleted file and folder; a rebuild request that arrives after a rebuild started is kept);
   - the watcher against real file changes; the elevated script's path and root guards; no delete or move code on the page.
 
-  The smoke test searches a small index of the app folder through the real page. With `-FreshInstall` it builds the real C: index into the temporary profile: 8 s, saved, and a new file was found live without a rebuild.
+  The smoke test searches a small index of the app folder through the real page.
+- **Wording:** messages that said "entr(ies)" or "change(s)" now use the right form: *1 of 1 entry changed*, *4 of 4 startup changes failed*. This covers the startup summary, partial project deletion and removal, and the stash warning in the archive preflight. With `-FreshInstall` it builds the real C: index into the temporary profile: 8 s, saved, and a new file was found live without a rebuild.
 
 ## 1.13.1 - 11 December 2026 (already installed? the app tells you and offers what to do)
 

@@ -509,7 +509,7 @@ function New-ArchivePreflight([string]$ProjectPath,$Settings,[switch]$ExcludeDep
         if ($report.GitError) { $warnings.Add("Git status unavailable: $($report.GitError)") }
         if ($report.GitChanged -or $report.GitUntracked) { $warnings.Add("Uncommitted work: $($report.GitChanged) changed, $($report.GitUntracked) untracked file(s). They WILL be archived exactly as they are.") }
         if ($report.GitUnpushed) { $warnings.Add("$($report.GitUnpushed) unpushed commit(s). The archive holds the only copy outside this PC's remote.") }
-        if ($report.GitStashes) { $warnings.Add("$($report.GitStashes) stash entr(ies). Stashes are inside .git and will be archived.") }
+        if ($report.GitStashes) { $warnings.Add("$($report.GitStashes) stash $(if ($report.GitStashes -eq 1) { 'entry' } else { 'entries' }). Stashes are inside .git and will be archived.") }
         if ($report.GitNoUpstream) { $warnings.Add('Branch has no upstream remote. The archive may be the only backup.') }
     } else { $warnings.Add('Not a Git repository. The archive will be the only copy of this project.') }
     if ($report.Sensitive.Count) { $warnings.Add("$($report.Sensitive.Count) credential/database-like file(s), e.g. $($report.Sensitive[0]). They are copied, not discarded; the archive drive is not encrypted by this tool.") }
@@ -698,7 +698,7 @@ function Remove-ProjectSource([string]$ArchiveId,$Settings,[string]$ConfirmName,
         $m | Add-Member -NotePropertyName LeftoverPath -NotePropertyValue $parking -Force
     }
     Save-ArchiveManifest $m
-    if ($failures.Count) { throw "Local copy only PARTIALLY removed: $($failures.Count) entr(ies) failed, e.g. $($failures[0]). Remaining files are in $parking. The archive is intact." }
+    if ($failures.Count) { throw "Local copy only PARTIALLY removed: $($failures.Count) $(if ($failures.Count -eq 1) { 'entry' } else { 'entries' }) failed, e.g. $($failures[0]). Remaining files are in $parking. The archive is intact." }
     $m
 }
 # First file under $Path (links not followed) written after $SinceUtc, or $null.

@@ -45,5 +45,6 @@ if ($ResultFolder -and (Test-Path -LiteralPath $ResultFolder -PathType Container
 }
 $failed = @($rows | Where-Object { $_.Result -eq 'Failed' }).Count
 Write-Host ''
-Write-Host ("{0} of {1} entr(ies) changed, {2} already as asked, {3} failed. Nothing was deleted; use {4} to undo." -f @($rows | Where-Object { $_.Result -eq 'Succeeded' }).Count, $rows.Count, @($rows | Where-Object { $_.Result -eq 'Unchanged' }).Count, $failed, $undo)
-if ($failed) { throw "$failed of $($rows.Count) startup change(s) failed. See the list above." }
+$total = $rows.Count
+Write-Host ("{0} of {1} {2} changed, {3} already as asked, {4} failed. Nothing was deleted; use {5} to undo." -f @($rows | Where-Object { $_.Result -eq 'Succeeded' }).Count, $total, $(if ($total -eq 1) { 'entry' } else { 'entries' }), @($rows | Where-Object { $_.Result -eq 'Unchanged' }).Count, $failed, $undo)
+if ($failed) { throw ("{0} of {1} startup {2} failed. See the list above." -f $failed, $total, $(if ($total -eq 1) { 'change' } else { 'changes' })) }

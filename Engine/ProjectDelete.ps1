@@ -109,7 +109,7 @@ function Remove-ProjectEntirely {
         if (-not $result.Removed) {
             $result.Leftover = $parking
             Write-ProjectDeleteLog $result
-            throw "Only PARTIALLY deleted: $($failures.Count) entr(ies) failed, e.g. $($failures[0]). The rest is in $parking."
+            throw "Only PARTIALLY deleted: $($failures.Count) $(if ($failures.Count -eq 1) { 'entry' } else { 'entries' }) failed, e.g. $($failures[0]). The rest is in $parking."
         }
         $result.Note = 'Deleted permanently.'
     }
