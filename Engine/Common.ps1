@@ -1,6 +1,6 @@
 ﻿# Shared functions, Windows PowerShell 5.1. No changes outside report folders.
 Set-StrictMode -Version 2
-$script:PccVersion = '1.14.0'
+$script:PccVersion = '1.15.0'
 function Get-ManagementRoot { Join-Path $env:LOCALAPPDATA 'SystemManagement' }
 
 # --- Settings -------------------------------------------------------------
@@ -23,6 +23,7 @@ function Get-PccDefaultSettings {
         InactiveDays = 90
         Theme = 'Light'
         ShowAdvanced = $false
+        AutoUpdateCheck = $true
     }
 }
 function Get-PccSettingsPath { Join-Path (Get-ManagementRoot) 'Configuration\Settings.json' }

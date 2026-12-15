@@ -1,5 +1,7 @@
 ﻿#requires -Version 5.1
 # PC Control Center - local Windows Forms UI, no network listener or resident service.
+# -Minimized: open on the taskbar only (used by Start with Windows).
+param([switch]$Minimized)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -19,6 +21,7 @@ $engine = Join-Path $PSScriptRoot 'Engine'
 . "$engine\PackagesOnline.ps1"
 . "$engine\DevCaches.ps1"
 . "$engine\PackageActions.ps1"
+. "$engine\Updates.ps1"
 . "$engine\Scripts.ps1"
 . "$engine\Wifi.ps1"
 . "$engine\ResultView.ps1"
@@ -308,6 +311,12 @@ $script:CardInfo=@{
     'Original baseline inventory'=@{G=0xE8FD;S='The first inventory taken of this PC.';C='Opens folder'}
     'Dashboard files'=@{G=0xE8B7;S='The folder this app runs from.';C='Opens folder'}
 }
+# Updates page (1.15.0).
+$script:CardInfo['Check for updates']=@{G=0xE72C;S='Look for new versions now. Only looks; nothing is changed.'}
+$script:CardInfo['Update selected']=@{G=0xE895;S='Update everything you ticked, in one go. Asks first.';R='Changes'}
+$script:CardInfo['Update all']=@{G=0xE896;S='Update all ordinary programs and tools. Rows with a note are skipped. Asks first.';R='Changes'}
+$script:CardInfo['Tick all']=@{G=0xE73E;S='Tick every row that can be updated, project packages included.'}
+$script:CardInfo['Untick all']=@{G=0xE711;S='Remove every tick.'}
 # Find files page (1.14.0).
 $script:CardInfo['Open']=@{G=0xE8E5;S='Open the selected file with its program, or the selected folder. Asks first for programs and scripts.'}
 $script:CardInfo['Open containing folder']=@{G=0xE8B7;S='Open the folder that holds the selected item, with the item selected.'}
@@ -529,7 +538,7 @@ function Build-Nav($order,[string[]]$advancedPages){
         $p=$script:pages | Where-Object { $_.Tab.Text -eq $name } | Select-Object -First 1
         if(-not $p){continue}
         $b=New-Object Windows.Forms.Button; $b.Text='  '+$p.NavText; $b.TextAlign='MiddleLeft'; $b.ImageAlign='MiddleLeft'; $b.TextImageRelation='ImageBeforeText'
-        $b.Size=New-Object Drawing.Size(210,40); $b.Margin=New-Object Windows.Forms.Padding(0,1,0,1); $b.Padding=New-Object Windows.Forms.Padding(12,0,0,0); $b.Font=New-Object Drawing.Font('Segoe UI',10.5)
+        $b.Size=New-Object Drawing.Size(210,36); $b.Margin=New-Object Windows.Forms.Padding(0,1,0,1); $b.Padding=New-Object Windows.Forms.Padding(12,0,0,0); $b.Font=New-Object Drawing.Font('Segoe UI',10.5)
         $b.Tag=$p.Tab; Set-ButtonRole $b 'nav'
         $b.Add_Click({param($s,$e) $tabs.SelectedTab=$s.Tag})
         $p.Nav=$b; $p.Advanced=$sectionAdvanced; $navList.Controls.Add($b)
@@ -694,6 +703,8 @@ $barsChart=New-Chart { param($g,$w,$h,$data) if($data){ Draw-HBars $g $w $h $dat
 $spaceCard.Tag.Body.Controls.Add($barsChart); $homeGrid.Controls.Add($spaceCard,0,4)
 $attentionCard=New-Card 'Needs your attention' 'Things worth a look, with a shortcut to each'
 $attention=New-Object Windows.Forms.FlowLayoutPanel; $attention.Dock='Fill'; $attention.FlowDirection='TopDown'; $attention.WrapContents=$false; $attention.AutoScroll=$true
+# Rows filled while the window is minimized (no size) get their width when it is opened.
+$attention.Add_Resize({ param($s,$e) if($form.WindowState -ne 'Minimized'){ foreach($r in $s.Controls){ $r.Width=[Math]::Max(300,$s.ClientSize.Width-24) } } })
 $attentionCard.Tag.Body.Controls.Add($attention); $homeGrid.Controls.Add($attentionCard,1,4)
 $actionsCard=New-Card 'What would you like to do?'
 $actionTiles=New-Object Windows.Forms.FlowLayoutPanel; $actionTiles.Dock='Fill'; $actionTiles.WrapContents=$true
@@ -1038,6 +1049,16 @@ $appUses=Text-Label 'Select a program to see which of your projects use it.' 9; 
 $softwareGrid=Grid-New; Tab-Layout $softwareTab $softwareGrid $softwareBar
 $softwareGrid.Add_SelectionChanged({ try{ if($softwareGrid.SelectedRows.Count -eq 1){ $script:uninstallSource='row' }; Update-AppUses }catch{} })
 $package.Add_TextChanged({ $script:uninstallSource='id' })
+# Updates (1.15.0): one tick list of everything with a newer version, filled by a quiet background check.
+$updatesTab=Tab-New 'Updates' 'Updates' 'New versions of your programs, tools and project packages. Tick what you want and update it in one go.' 0xE895 'Updates'; $updBar=Panel-Flow 'TopDown'; $updBar.WrapContents=$false
+$updRow=Panel-Flow; $updBar.Controls.Add($updRow)
+$updSelBtn=Primary (Add-ActionCard $updRow 'Update selected' { Start-SelectedUpdates @(Get-TickedUpdateIds) })
+$updAllBtn=Add-ActionCard $updRow 'Update all' { Start-SelectedUpdates @(Get-RecommendedUpdateIds) }
+[void](Add-ActionCard $updRow 'Tick all' { Set-UpdateTicks $true } $false)
+[void](Add-ActionCard $updRow 'Untick all' { Set-UpdateTicks $false } $false)
+[void](Add-ActionCard $updRow 'Check for updates' { Start-UpdateCheckNow } $false)
+$updInfo=Text-Label 'Not checked yet.' 9; $updBar.Controls.Add($updInfo)
+$updGrid=Grid-New; Tab-Layout $updatesTab $updGrid $updBar
 # Packages: everything installed for coding projects (read-only inventory)
 $packagesTab=Tab-New 'Packages' 'Packages' 'Libraries and tools used by your projects. Looking is read-only; Update and Uninstall ask first.' 0xE7B8 'Packages'; $pkgBar=Panel-Flow 'TopDown'; $pkgBar.WrapContents=$false
 $pkgRow=Panel-Flow; $pkgBar.Controls.Add($pkgRow)
@@ -1057,7 +1078,7 @@ $pkgRow2=Panel-Flow; $pkgBar.Controls.Add($pkgRow2)
 [void](Add-ActionCard $pkgRow2 'Open folder' { Open-SelectedPackageFolder } $false)
 [void](Add-ActionCard $pkgRow2 'Copy list' { Copy-PackageList } $false)
 $pkgInfo=Text-Label 'Click Scan packages to read what is installed.' 9; $pkgBar.Controls.Add($pkgInfo)
-$pkgBar.Controls.Add((Text-Label 'Project = inside a project (.venv, node_modules). Global = installed for the whole user. Tool = a uv or pipx tool. User = pip --user. Environment = a conda environment. Cache = downloaded copies kept by a package manager (not necessarily in use). Status compares only versions found on this PC; nothing is looked up online unless you click Check online.' 9))
+$pkgBar.Controls.Add((Text-Label 'Project = inside a project (.venv, node_modules). Global = installed for the whole user. Tool = a uv or pipx tool. User = pip --user. Environment = a conda environment. Cache = downloaded copies kept by a package manager (not necessarily in use). Status compares only versions found on this PC; nothing is looked up online unless you click Check online. New versions are on the Updates page.' 9))
 $pkgGrid=Grid-New; Tab-Layout $packagesTab $pkgGrid $pkgBar
 # Cleanup
 $cleanupTab=Tab-New 'Cleanup' 'Clean up' 'Free up space safely. Nothing is deleted until you confirm.' 0xEA99 'Clean up'; $cleanupBar=Panel-Flow 'TopDown'; $cleanupBar.WrapContents=$false
@@ -1320,17 +1341,20 @@ function Start-ProgramUpdate([string[]]$ids){
     $cmd='& '+(Quote-PS (Join-Path $engine 'Update-Programs.ps1'))+' -Ids '+((@($ids | ForEach-Object { Quote-PS $_ })) -join ',')+' -ResultFolder __TASK_FOLDER__'
     $script:appsDirty=$true
     Start-Task "Updating $($ids.Count) program(s)" $cmd { param($folder) Show-UpdateSummary $folder } 'Cancelling stops after the program that is being updated now; an installer that already started may still finish.' $false $false
+    Request-UpdateRecheck
 }
 function Show-UpdateSummary([string]$folder){
     $d=ConvertFrom-Json -InputObject (Get-Content -LiteralPath (Join-Path $folder 'UpdateResult.json') -Raw)
     $rows=@($d.Rows | Where-Object { $null -ne $_ })
     $ok=@($rows | Where-Object { $_.Result -eq 'Succeeded' }).Count
-    $table=($rows | ForEach-Object { [pscustomobject]@{Program=$_.Program;Before=$_.Before;After=$(if($_.After){$_.After}else{'-'});Result=$_.Result;Note=$_.Note} } | Format-Table -AutoSize | Out-String -Width 400).Trim()
-    $verdict="Updated $ok of $($rows.Count) program(s)."
-    $tone=$(if($ok -eq $rows.Count){'good'}elseif($ok){'warn'}else{'bad'})
+    $mixed=@($rows | Where-Object { $_.PSObject.Properties['Where'] }).Count -gt 0
+    $table=($rows | ForEach-Object { $o=[ordered]@{Program=$_.Program}; if($mixed){ $o.Where=$_.Where }; $o.Before=$_.Before; $o.After=$(if($_.After){$_.After}else{'-'}); $o.Result=$_.Result; $o.Note=$_.Note; [pscustomobject]$o } | Format-Table -AutoSize | Out-String -Width 400).Trim()
+    $look=@($rows | Where-Object { $_.Result -eq 'Succeeded' -and $_.PSObject.Properties['Look'] -and $_.Look }).Count
+    $verdict="Updated $ok of $($rows.Count)."+$(if($look){" $look need$(if($look -eq 1){'s'}) a look: read the note."}else{''})
+    $tone=$(if($ok -eq $rows.Count -and -not $look){'good'}elseif($ok){'warn'}else{'bad'})
     Set-Status $verdict $(if($tone -eq 'good'){'good'}elseif($tone -eq 'warn'){'warn'}else{'bad'})
     $text=$table+"`r`n`r`nEach result was checked by reading the installed version back. Succeeded = the new version is installed. Unchanged = winget finished but the version did not move. Refused = nothing was run."
-    Show-ResultViewer 'Program updates' $text '' $verdict $tone
+    Show-ResultViewer 'Updates' $text '' $verdict $tone
 }
 function Get-ScriptHistoryPath { Join-Path (Get-ScriptsLogDir) 'History.csv' }
 function Get-ScriptLastRuns {
@@ -1505,6 +1529,7 @@ $script:wifiTimer.Add_Tick({ try{ if($script:wifiLive -and $tabs.SelectedTab -eq
 $script:wifiLiveBtn=Add-ActionCard $wifiRow1 'Start live signal' { Set-WifiLive (-not $script:wifiLive) } $false
 # ---- Startup page: turn programs that start with Windows off or on (reversible, nothing deleted) ----
 . "$engine\StartupManager.ps1"
+. "$engine\AutoStart.ps1"
 $script:startupRows=@(); $script:startupDirty=$true
 $startupTab=Tab-New 'Startup' 'Startup programs' 'Choose which programs start with Windows. Turning one off is reversible; nothing is deleted.' 0xE7E8 'Startup'
 $startupBar=Panel-Flow 'TopDown'; $startupBar.WrapContents=$false
@@ -1657,6 +1682,22 @@ $schedButtons=Panel-Flow; $schedButtons.Dock='Top'; $schedButtons.Padding=New-Ob
 $script:scheduleOff=Add-ActionCard $schedButtons 'Turn off' { Disable-AutoCheck } $false
 [void](Add-ActionCard $schedButtons 'Run check now' { Start-AutoCheckNow })
 $schedCard.Tag.Body.Controls.Add($schedButtons); $schedCard.Tag.Body.Controls.Add($script:scheduleInfo)
+$autoCard=New-SettingsCard 'Start with Windows' 'Opens PC Control Center, minimized to the taskbar, when you sign in to this PC. For your account only; no administrator rights needed.' 130
+$script:autoCheck=New-Object Windows.Forms.CheckBox; $script:autoCheck.Text='Start PC Control Center when I sign in'; $script:autoCheck.AutoSize=$true; $script:autoCheck.Dock='Top'; $script:autoCheck.Padding=New-Object Windows.Forms.Padding(2,6,0,0)
+# The box shows what Windows will really do: the entry can also be switched off on the Startup page or in Task Manager.
+function Refresh-AutoStart { try{ $script:autoCheck.Checked=[bool](Test-AutoStart $PSScriptRoot) }catch{ $script:autoCheck.Checked=$false } }
+$script:autoCheck.Add_Click({
+    try{ Set-AutoStart $PSScriptRoot $script:autoCheck.Checked; $script:startupDirty=$true; Set-Status $(if($script:autoCheck.Checked){'PC Control Center starts minimized when you sign in.'}else{'PC Control Center no longer starts by itself.'}) 'good' }
+    catch{ Alert "The setting was not changed: $($_.Exception.Message)" }
+    Refresh-AutoStart
+})
+$autoCard.Tag.Body.Controls.Add($script:autoCheck); Refresh-AutoStart
+$tabs.Add_SelectedIndexChanged({ if($tabs.SelectedTab -eq $settingsTab){ Refresh-AutoStart } })
+$updCard=New-SettingsCard 'Update check' 'Looks for new versions when the app starts and every 3 hours while it is open. It only looks: nothing is updated until you confirm.' 130
+$script:updCheck=New-Object Windows.Forms.CheckBox; $script:updCheck.Text='Check for updates automatically (asks winget, PyPI and npm over the internet)'; $script:updCheck.AutoSize=$true; $script:updCheck.Dock='Top'; $script:updCheck.Padding=New-Object Windows.Forms.Padding(2,6,0,0)
+$script:updCheck.Checked=[bool](Get-PccSettings).AutoUpdateCheck
+$script:updCheck.Add_Click({ try{ $s=Get-PccSettings; $s.AutoUpdateCheck=$script:updCheck.Checked; Save-PccSettings $s; Show-UpdateInfo }catch{ Alert $_.Exception.Message } })
+$updCard.Tag.Body.Controls.Add($script:updCheck)
 $aboutCard=New-SettingsCard 'About' '' 150
 $aboutText=New-Object Windows.Forms.Label; $aboutText.Dock='Fill'; $aboutText.Name='muted'
 $aboutText.Text="PC Control Center $appVersion. Runs locally: no service, no network listener, and nothing is ever deleted without your confirmation.`r`nApplication: $PSScriptRoot`r`nData: $root (Logs, Archives, Configuration)`r`nThe previous version 1.2.0 remains available in PC-Control-Center-v1.2.0."
@@ -1737,7 +1778,7 @@ function Show-SetupWizard([bool]$firstRun=$true) {
     $y=14
     $addLabel={ param([string]$text,[bool]$bold,[int]$h) $l=New-Object Windows.Forms.Label; $l.Text=$text; $l.Location=New-Object Drawing.Point(20,$script:wy); $l.Size=New-Object Drawing.Size(584,$h); if($bold){ $l.Font=New-Object Drawing.Font('Segoe UI',10,[Drawing.FontStyle]::Bold) }; $d.Controls.Add($l); $script:wy+=$h+4 }
     $script:wy=$y
-    & $addLabel 'A few quick choices. You can change all of them later in Settings. Nothing is installed, and nothing runs in the background unless you tick it.' $false 44
+    & $addLabel 'A few quick choices. You can change all of them later in Settings. Nothing is installed. While it is open, the app looks for new versions of your programs (Settings can turn that off).' $false 44
     & $addLabel '1. Where do you keep development projects?' $true 22
     $dev=New-Object PCC.UiTextBox; $dev.Text=[string]$s.DevRoot; $dev.Location=New-Object Drawing.Point(20,$script:wy); $dev.Width=440
     $browse=New-Object Windows.Forms.Button; $browse.Text='Browse...'; $browse.Location=New-Object Drawing.Point(470,($script:wy-2)); $browse.Size=New-Object Drawing.Size(90,28)
@@ -2183,6 +2224,8 @@ function Refresh-Home {
         if(-not $latest){ Add-Attention 'warn' 'No storage check yet. Run one to start tracking changes.' 'Check now' { Run-Audit $true }; $n++ }
         elseif($lastAge.TotalDays -gt 7){ Add-Attention 'warn' "Last storage check was $(Format-Ago (Get-AuditTime $latest))." 'Check now' { Run-Audit $true }; $n++ }
         if(-not $ext.VolumeGuid){ Add-Attention 'warn' 'External drive not set up. Register it to archive projects safely.' 'Settings' { $tabs.SelectedTab=$settingsTab }; $n++ }
+        $upd=@(Get-UpdateRows | Where-Object { $_.Recommended })
+        if($upd.Count){ Add-Attention 'info' "$($upd.Count) update$(if($upd.Count -ne 1){'s'}) available: $((@($upd | Select-Object -First 3 | ForEach-Object { $_.Name })) -join ', ')$(if($upd.Count -gt 3){' and more'})." 'Updates' { $tabs.SelectedTab=$updatesTab }; $n++ }
         $schedLast=Get-LastScheduledResult
         if($schedLast -and ([datetime]$schedLast.Finished) -gt (Get-Date).AddDays(-14)){
             if([string]$schedLast.Outcome -ne 'Succeeded'){ Add-Attention 'warn' 'The last automatic storage check did not finish.' 'Settings' { $tabs.SelectedTab=$settingsTab }; $n++ }
@@ -3309,7 +3352,7 @@ function Check-PackageOnline {
     $sel=Get-SelectedPackageRow
     if(@('Python','Node') -notcontains $sel.Ecosystem){ throw "Online check works for Python and Node packages only, not $($sel.Ecosystem)." }
     $host2=if($sel.Ecosystem -eq 'Python'){'pypi.org'}else{'registry.npmjs.org'}
-    if(-not (Ask "Look up the newest version of '$($sel.Name)' online?`r`n`r`nThis connects to $host2 and sends only the package name. Nothing is installed or changed.`r`n`r`nThe rest of this page never uses the network.")){ return }
+    if(-not (Ask "Look up the newest version of '$($sel.Name)' online?`r`n`r`nThis connects to $host2 and sends only the package name. Nothing is installed or changed.`r`n`r`nEverything else on this page works offline, except Update. (The Updates page looks online by itself; Settings can turn that off.)")){ return }
     $old=$form.Cursor; $form.Cursor=[Windows.Forms.Cursors]::WaitCursor
     try { $latest=Get-LatestPackageVersion $sel.Ecosystem $sel.Name } finally { $form.Cursor=$old }
     $local=@(Get-PackageUsers $script:pkgCache $sel | Where-Object { Test-PackageInVersionScope $_ } | ForEach-Object { [string]$_.Version } | Sort-Object -Unique)
@@ -3338,6 +3381,144 @@ function Start-PackageAction([string]$action){
         Alert "$($r.Outcome): $($r.Name)`r`n`r`n$($r.Detail)"
         Start-PackageScan
     } 'Cancelling is safe: the tool finishes or stops on its own. Scan again afterwards to see the real state.' $true
+    Request-UpdateRecheck
+}
+# ---- Updates page (1.15.0) -----------------------------------------------------------------------
+# The check is a separate hidden worker, not a task: it must never lock the buttons or take over Activity.
+$script:updCache=$null; $script:updJob=$null; $script:updAttempt=$null; $script:updError=''; $script:updAgain=$false
+$script:updTicks=@{}; $script:updFilling=$false
+function Get-UpdateRows { if($null -ne $script:updCache){ $script:updCache.Rows } }
+function Get-RecommendedUpdateIds { Get-UpdateRows | Where-Object { $_.Recommended } | ForEach-Object { [string]$_.Id } }
+function Get-TickedUpdateIds { foreach($r in $updGrid.Rows){ if([bool]$r.Cells['Pick'].Value -and -not $r.Cells['Pick'].ReadOnly){ [string]$r.Tag } } }
+function Set-UpdateCounts {
+    $a=@(Get-TickedUpdateIds).Count; $b=@(Get-RecommendedUpdateIds).Count
+    foreach($x in @(@{B=$updSelBtn;T='Update selected';N=$a},@{B=$updAllBtn;T='Update all';N=$b})){ $x.B.Tag.Script.Name=$x.T+$(if($x.N){" ($($x.N))"}else{''}); $x.B.Invalidate() }
+    $p=Get-PageRecord $updatesTab; if($p -and $p.Nav){ $p.Nav.Text='  Updates'+$(if($b){"  ($b)"}else{''}) }
+}
+function Show-UpdateInfo {
+    $c=$script:updCache; $t=''
+    if($script:updJob){ $t='Checking for updates...  ' }
+    if($c){
+        $rows=@($c.Rows); $rec=@($rows | Where-Object { $_.Recommended }).Count; $own=@($rows | Where-Object { $_.Selectable -and -not $_.Recommended }).Count; $no=$rows.Count-$rec-$own
+        $t+=$(if($rows.Count){ "$rec ready to update, $own to decide yourself (see the note)$(if($no){", $no that cannot be updated from here"})." }elseif(@($c.Problems).Count){ 'No updates found in what could be checked.' }else{ 'Everything is up to date.' })
+        $t+="  Last checked $(Format-Ago $c.Time)."
+        if(@($c.Problems).Count){ $t+="`r`nCould not check: $(@($c.Problems) -join '  |  ')" }
+    }elseif(-not $script:updJob){ $t='Not checked yet. Click Check for updates.' }
+    if($script:updError){ $t+="`r`nThe last check did not finish: $($script:updError)" }
+    if(-not $script:updCheck.Checked){ $t+="`r`nAutomatic checks are off (Settings, Update check)." }
+    if($updInfo.Text -ne $t){ $updInfo.Text=$t }
+}
+function Show-Updates {
+    $script:updFilling=$true
+    $updGrid.SuspendLayout()
+    try{
+        $updGrid.Rows.Clear()
+        if($updGrid.Columns.Count -eq 0){
+            $updGrid.ReadOnly=$false; $updGrid.EditMode='EditOnEnter'
+            $pick=New-Object Windows.Forms.DataGridViewCheckBoxColumn; $pick.Name='Pick'; $pick.HeaderText=''; $pick.Width=44; $pick.AutoSizeMode='None'; $pick.SortMode='NotSortable'; [void]$updGrid.Columns.Add($pick)
+            foreach($c in @(@('Name','Name',150),@('Kind','Type',95),@('Where','Where',125),@('Version','Installed',85),@('Available','New version',90),@('Note','Note',215))){ [void]$updGrid.Columns.Add($c[0],$c[1]); $updGrid.Columns[$c[0]].FillWeight=$c[2]; $updGrid.Columns[$c[0]].ReadOnly=$true }
+        }
+        $order=@{Program=0;Tool=1;'Global package'=2;'Project package'=3}
+        foreach($r in @(Get-UpdateRows | Sort-Object { if($_.Recommended){0}elseif($_.Selectable){1}else{2} },{ $order[[string]$_.Kind] },{ [string]$_.Where },{ [string]$_.Name })){
+            $id=[string]$r.Id; $can=[bool]$r.Selectable
+            $on=$can -and $(if($script:updTicks.ContainsKey($id)){ [bool]$script:updTicks[$id] }else{ [bool]$r.Recommended })
+            $i=$updGrid.Rows.Add(@($on,[string]$r.Name,[string]$r.Kind,[string]$r.Where,[string]$r.Version,[string]$r.Available,[string]$r.Note))
+            $row=$updGrid.Rows[$i]; $row.Tag=$id; $row.Cells['Note'].ToolTipText=[string]$r.Note
+            if(-not $can){ $row.Cells['Pick'].ReadOnly=$true; $row.DefaultCellStyle.ForeColor=$script:T.Muted }
+        }
+        $updGrid.ClearSelection()
+    } finally { $updGrid.ResumeLayout(); $script:updFilling=$false }
+    Set-UpdateCounts; Show-UpdateInfo
+}
+function Set-UpdateTicks([bool]$on){ foreach($r in $updGrid.Rows){ if(-not $r.Cells['Pick'].ReadOnly){ $r.Cells['Pick'].Value=$on } } }
+function Start-UpdateCheck {
+    if($script:updJob){ return }
+    $script:updAttempt=Get-Date; $script:updAgain=$false; $script:updError=''
+    $dir=Join-Path $root 'Logs\Checks\UpdateCheck'
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    Remove-Item -LiteralPath (Join-Path $dir 'WorkerExitCode.txt') -ErrorAction SilentlyContinue
+    $script:updJob=Start-WorkerProcess ('& '+(Quote-PS (Join-Path $engine 'Check-Updates.ps1'))) $dir
+    Show-UpdateInfo
+}
+function Start-UpdateCheckNow {
+    if($null -ne $script:task){ throw 'Another operation is running. The check starts by itself when it is done.' }
+    Start-UpdateCheck
+}
+function Stop-UpdateCheck { $j=$script:updJob; if($j){ $script:updJob=$null; try{ Stop-WorkerTree $j.Process; $j.Process.Dispose() }catch{} } }
+# After something was updated: drop a check that started before it, and look again when the operation is done.
+function Request-UpdateRecheck { Stop-UpdateCheck; $script:updAgain=$true }
+function Complete-UpdateCheck {
+    $j=$script:updJob; $script:updJob=$null
+    $code=$null; try{ $j.Process.WaitForExit(); $code=$j.Process.ExitCode }catch{}
+    $o=Get-WorkerOutcome $code $j.Completion
+    $j.Process.Dispose()
+    if($o.Outcome -eq 'Succeeded'){ $script:updCache=Read-UpdatesCache }
+    else { $e=@((Read-TaskErrors $j.Error) -split "`r?`n" | Where-Object { $_ -match '\S' }); $script:updError=$(if($e.Count){ $e[0] }else{ 'no explanation was given.' }) }
+    Show-Updates; Refresh-Home
+}
+function Step-UpdateCheck {
+    if($script:updJob){
+        if($script:updJob.Process.HasExited){ Complete-UpdateCheck }
+        elseif(((Get-Date)-$script:updAttempt).TotalMinutes -gt 10){ Stop-UpdateCheck; $script:updError='it took more than 10 minutes and was stopped.'; Show-UpdateInfo }
+        return
+    }
+    if($tabs.SelectedTab -eq $updatesTab){ Show-UpdateInfo }
+    if($null -ne $script:task){ return }
+    $last=$(if($script:updCache){ $script:updCache.Time }else{ $null })
+    if($script:updAgain -or (Test-UpdateCheckDue (Get-Date) $last $script:updAttempt $script:updCheck.Checked $false)){
+        if(-not $script:updAgain -and (Test-FirstRunNeeded (Get-PccSettingsPath))){ return }
+        Start-UpdateCheck
+    }
+}
+# One confirmation with every exact command, then ONE worker task that checks each id again (Engine\Update-Selected.ps1).
+function Start-SelectedUpdates([string[]]$ids){
+    if($null -ne $script:task){ throw 'Another operation is already running.' }
+    $rows=@(foreach($r in @(Get-UpdateRows)){ if($r.Selectable -and $ids -ccontains [string]$r.Id){ $r } })
+    if(-not $rows.Count){ throw 'Tick at least one row first.' }
+    $lines=New-Object 'System.Collections.Generic.List[string]'
+    $apps=@($rows | Where-Object { $_.Kind -eq 'Program' }); $pkgs=@($rows | Where-Object { $_.Kind -ne 'Program' })
+    if($apps.Count){
+        $lines.Add("PROGRAMS ($($apps.Count)), one at a time:"); $lines.Add('')
+        foreach($r in $apps){ $lines.Add("  $($r.Name)   $($r.Version) -> $($r.Available)"); $lines.Add("    winget upgrade --id $($r.WingetId) --exact --source winget --accept-package-agreements --accept-source-agreements$(if($r.Unknown){' --include-unknown'})") }
+        $lines.Add('')
+    }
+    if($pkgs.Count){
+        $lines.Add("TOOLS AND PACKAGES ($($pkgs.Count)), one command per place:"); $lines.Add('')
+        foreach($g in @($pkgs | Group-Object { Get-PackagePlaceKey $_ })){
+            $set=@($g.Group); $plan=Get-PackageBatchPlan -Rows $set
+            $lines.Add("  $($set[0].Where)")
+            foreach($r in $set){ $lines.Add("    $($r.Name)   $($r.Version) -> $($r.Available)") }
+            if($plan.Supported){ $lines.Add("    runs: $($plan.Command)"); if($plan.WorkDir){ $lines.Add("    in folder: $($plan.WorkDir)") }; foreach($w in $plan.Warnings){ $lines.Add("    ! $w") } }
+            foreach($x in $plan.Refused){ $lines.Add("    $($x.Row.Name) will be skipped: $($x.Reason)") }
+            $lines.Add('')
+        }
+    }
+    $lines.Add('What happens:')
+    $lines.Add('  - Everything is checked again first. Anything that no longer has an update is skipped.')
+    $lines.Add('  - One failure does not stop the rest. Every result is confirmed by reading the installed version back.')
+    if($apps.Count){
+        $lines.Add('  - The package agreements of these programs are accepted for you (that is what the commands above say).')
+        $lines.Add('  - An installer may show its own window or a Windows permission prompt (UAC). Close the programs first if you can.')
+        $lines.Add('  - Program updates are recorded under Logs\Installations, like installs.')
+    }
+    $r=Show-TextDialog "Update $($rows.Count) item$(if($rows.Count -ne 1){'s'})?" ($lines -join "`r`n") "Update $($rows.Count)" ''
+    if(-not $r.OK){ Set-Status 'Nothing was changed.'; return }
+    if($null -ne $script:task){ throw 'Another operation is already running.' }
+    $f=Join-Path $root 'Logs\Checks\ChosenUpdates.json'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $f) -Force | Out-Null
+    Save-Json @($rows | ForEach-Object { [string]$_.Id }) $f
+    $cmd='& '+(Quote-PS (Join-Path $engine 'Update-Selected.ps1'))+' -IdsFile '+(Quote-PS $f)+' -ResultFolder __TASK_FOLDER__'
+    $script:appsDirty=$true
+    Start-Task "Updating $($rows.Count) item$(if($rows.Count -ne 1){'s'})" $cmd {
+        param($folder)
+        # Finished updates leave the list at once; the check that follows confirms the rest.
+        $done=@((ConvertFrom-Json -InputObject (Get-Content -LiteralPath (Join-Path $folder 'UpdateResult.json') -Raw)).Rows | Where-Object { $_.Result -eq 'Succeeded' } | ForEach-Object { [string]$_.Id })
+        if($script:updCache){ $script:updCache.Rows=@($script:updCache.Rows | Where-Object { $done -cnotcontains [string]$_.Id }) }
+        foreach($id in $done){ $script:updTicks.Remove($id) }
+        Show-Updates; Refresh-Home
+        Show-UpdateSummary $folder
+    } 'Cancelling stops after what is being updated now; an installer that already started may still finish. The list is checked again afterwards.' $false $false
+    Request-UpdateRecheck
 }
 function Copy-PackageList {
     if($pkgGrid.Rows.Count -eq 0){ throw 'Nothing to copy yet. Click Scan packages first.' }
@@ -3468,6 +3649,13 @@ function New-Shortcut {
     Alert "Desktop shortcut ready: $(Split-Path -Leaf $path). The external drive is optional."
 }
 # Wire events only after controls and functions exist.
+$updGrid.Add_CurrentCellDirtyStateChanged({ param($s,$e) if($s.IsCurrentCellDirty){ [void]$s.CommitEdit('CurrentCellChange') } })
+$updGrid.Add_CellValueChanged({ param($s,$e) try{ if(-not $script:updFilling -and $e.RowIndex -ge 0 -and $e.ColumnIndex -eq 0){ $r=$s.Rows[$e.RowIndex]; $script:updTicks[[string]$r.Tag]=[bool]$r.Cells['Pick'].Value; Set-UpdateCounts } }catch{} })
+$updGrid.Add_KeyDown({ param($s,$e) if($e.KeyCode -eq 'Space' -and $s.CurrentRow -and $s.CurrentCell.ColumnIndex -ne 0 -and -not $s.CurrentRow.Cells['Pick'].ReadOnly){ $c=$s.CurrentRow.Cells['Pick']; $c.Value=-not [bool]$c.Value; $e.Handled=$true; $e.SuppressKeyPress=$true } })
+$updGrid.Add_CellDoubleClick({ param($s,$e) if($e.RowIndex -ge 0 -and $e.ColumnIndex -gt 0){ $c=$s.Rows[$e.RowIndex].Cells['Pick']; if(-not $c.ReadOnly){ $c.Value=-not [bool]$c.Value } } })
+$updPoll=New-Object Windows.Forms.Timer; $updPoll.Interval=1500
+$updPoll.Add_Tick({ try{ Step-UpdateCheck }catch{ $script:updError=$_.Exception.Message; try{ Show-UpdateInfo }catch{} } })
+$form.Add_FormClosed({ try{ $updPoll.Stop(); Stop-UpdateCheck }catch{} })
 $pkgFilter.Add_TextChanged({ try{ Show-Packages }catch{ Set-Status $_.Exception.Message 'warn' } })
 $pkgEco.Add_SelectedIndexChanged({ try{ Show-Packages }catch{ Set-Status $_.Exception.Message 'warn' } })
 $pkgScope.Add_SelectedIndexChanged({ try{ Show-Packages }catch{ Set-Status $_.Exception.Message 'warn' } })
@@ -3549,16 +3737,20 @@ $timer.Add_Tick({
 })
 $form.Add_FormClosing({param($sender,$eventArgs) if($null -ne $script:task -and -not $script:task.Elevated){$eventArgs.Cancel=$true;Alert 'Something is still running. Wait until it finishes, or click Cancel in the bar at the bottom.'}})
 $form.Add_KeyDown({param($sender,$e) if($e.KeyCode -eq 'F1'){ $e.Handled=$true; try{ Show-ContextHelp }catch{ $script:status.Text=$_.Exception.Message } } elseif($e.Alt -and $e.KeyCode -eq 'Left'){ $e.Handled=$true; $e.SuppressKeyPress=$true; try{ Go-Back }catch{} } })
-Build-Nav @(@{Section='Overview'},'Home',@{Section='Your PC'},'Storage & reports','Find files','Cleanup','Projects','Software','Packages',@{Section='Tools'},'Scripts','Wi-Fi','Startup',@{Section='Help and settings'},'Help','Settings',@{Section='Advanced';Advanced=$true},'Audit history','Development','Dev tools','System','Activity')
+Build-Nav @(@{Section='Overview'},'Home',@{Section='Your PC'},'Storage & reports','Find files','Cleanup','Projects','Software','Updates','Packages',@{Section='Tools'},'Scripts','Wi-Fi','Startup',@{Section='Help and settings'},'Help','Settings',@{Section='Advanced';Advanced=$true},'Audit history','Development','Dev tools','System','Activity')
 Apply-AppTheme
 Set-AdvancedMode ([bool]((Get-PccSettings).ShowAdvanced)) $false
 $tabs.SelectedTab=$homeTab; Update-Nav
 $script:navCurrent=$homeTab; Clear-NavHistory; Set-ActivityOrigin $homeTab
+try { $script:updCache=Read-UpdatesCache; Show-Updates } catch { Set-Status "Updates list unavailable: $($_.Exception.Message)" 'warn' }
 try { Refresh-All } catch { Set-Status "Initial refresh failed: $($_.Exception.Message)" 'bad'; Alert $script:status.Text }
 try { Load-Help } catch { Set-Status "Help unavailable: $($_.Exception.Message)" 'warn' }
 if($script:status.Text -eq 'Ready'){ Set-Status "Ready. Everything here is read-only until you confirm an action." }
 Invoke-AutoTidy $true
 $timer.Start()
+if(-not $env:PCC_SMOKE_RESULT){ $updPoll.Start() }
+# Not during the first setup: its window needs to be seen.
+if($Minimized -and -not (Test-FirstRunNeeded (Get-PccSettingsPath))){ $form.WindowState='Minimized' }
 # Automated UI smoke test (Tests\Smoke-Dashboard.ps1): exercises read-only
 # views after the form is shown, writes a result file and closes.
 $script:startTheme=$script:ThemeName
@@ -3650,6 +3842,20 @@ if($env:PCC_SMOKE_RESULT){
         try{ Set-EnvCheckGrid @([pscustomobject]@{Status='Warning';Item='x';Detail='y';Fix='z'}); $lines.Add("ENVCHECK OK rows=$($devToolsGrid.Rows.Count) cols=$($devToolsGrid.Columns.Count)") }catch{ $lines.Add("ENVCHECK FAIL $($_.Exception.Message)") }
         try{ Set-DevStorageGrid @([pscustomobject]@{Name='A'; Kind='Cache'; Bytes=5GB; Files=3; Exists=$true; Status='Measured'; Path='C:\x'},[pscustomobject]@{Name='B'; Kind='WSL'; Bytes=0; Files=0; Exists=$false; Status='Not present'; Path='C:\y'}); $lines.Add("DEVSTORAGE OK rows=$($devToolsGrid.Rows.Count) first=$($devToolsGrid.Rows[0].Cells['Name'].Value) size=$($devToolsGrid.Rows[0].Cells['Size'].Value)"); Refresh-DevTools }catch{ $lines.Add("DEVSTORAGE FAIL $($_.Exception.Message)") }
         try{ $script:pkgCache=@([pscustomobject]@{Ecosystem='Python';Name='requests';Version='2.32.0';Scope='Project';Owner='demo';Location='C:\x'},[pscustomobject]@{Ecosystem='Node';Name='@types/node';Version='20.1.0';Scope='Global';Owner='npm global';Location='C:\y'}); $tabs.SelectedTab=$packagesTab; [Windows.Forms.Application]::DoEvents(); Show-Packages; $pkgFilter.Text='req'; $lines.Add("PACKAGES OK rows=$($pkgGrid.Rows.Count) info=$($pkgInfo.Text)"); $pkgFilter.Text=''; $pkgEco.SelectedItem='Node'; $lines.Add("PACKAGES FILTER rows=$($pkgGrid.Rows.Count)"); $pkgEco.SelectedIndex=0; $script:pkgCache=$null }catch{ $lines.Add("PACKAGES FAIL $($_.Exception.Message)") }
+        try{ $tabs.SelectedTab=$settingsTab; $real=[bool](Test-AutoStart $PSScriptRoot); $lines.Add("AUTOSTART OK box=$($script:autoCheck.Checked) windows=$real"); if($script:autoCheck.Checked -ne $real){ $lines.Add('AUTOSTART FAIL box does not match Windows') } }catch{ $lines.Add("AUTOSTART FAIL $($_.Exception.Message)") }
+        # Updates page (1.15.0): a fake list; ticks, counts and ids only. No check and no update is started.
+        try{
+            $keep=$script:updCache; $mk={ param($id,$kind,$sel,$rec,$note) [pscustomobject]@{Id=$id;Kind=$kind;Name=$id.Substring(4);Where='x';Version='1';Available='2';Note=$note;Selectable=$sel;Recommended=$rec;WingetId='';Unknown=$false;Ecosystem='';Scope='';Owner='';Location='';Folder=''} }
+            $script:updCache=[pscustomobject]@{Time=(Get-Date);Problems=@('npm global: offline');Rows=@((& $mk 'pkg|c' 'Project package' $false $false 'locked'),(& $mk 'pkg|b' 'Project package' $true $false 'project'),(& $mk 'app|A.A' 'Program' $true $true ''),(& $mk 'app|B.B' 'Program' $true $true ''))}
+            $script:updTicks=@{}; $tabs.SelectedTab=$updatesTab; Show-Updates; [Windows.Forms.Application]::DoEvents()
+            $u1=@(Get-TickedUpdateIds) -join '+'; $updGrid.Rows[0].Cells['Pick'].Value=$false; Show-Updates; $u2=@(Get-TickedUpdateIds) -join '+'
+            Set-UpdateTicks $true; $u3=@(Get-TickedUpdateIds) -join '+'; $u4=$updSelBtn.Tag.Script.Name; $u5=@(Get-RecommendedUpdateIds).Count; Set-UpdateTicks $false
+            $u6=''; try{ Start-SelectedUpdates @(Get-TickedUpdateIds) }catch{ $u6=$_.Exception.Message }
+            $nav=(Get-PageRecord $updatesTab).Nav.Text.Trim()
+            $lines.Add("UPDATES OK default=$u1 kept=$u2 all=$u3 button=[$u4] recommended=$u5 empty=[$u6] nav=[$nav] info=[$($updInfo.Text -replace "`r`n",' / ')]")
+            if($u1 -ne 'app|A.A+app|B.B' -or $u2 -ne 'app|B.B' -or $u3 -ne 'app|A.A+app|B.B+pkg|b' -or $u4 -ne 'Update selected (3)' -or $u5 -ne 2 -or $u6 -notmatch 'Tick at least one' -or $nav -ne 'Updates  (2)' -or $updInfo.Text -notmatch 'npm global: offline' -or $script:updJob){ $lines.Add('UPDATES FAIL') }
+            $script:updCache=$keep; $script:updTicks=@{}; Show-Updates; $tabs.SelectedTab=$homeTab
+        }catch{ $lines.Add("UPDATES FAIL $($_.Exception.Message)") }
         try{ $tabs.SelectedTab=$scriptsTab; [Windows.Forms.Application]::DoEvents(); $all=$script:scriptItems.Count; $scriptsFilter.Text='dns'; $vis=@($script:scriptItems.ToArray() | Where-Object { $_.Button.Visible }).Count; $scriptsFilter.Text=''; $back=@($script:scriptItems.ToArray() | Where-Object { $_.Button.Visible }).Count; $lines.Add("SCRIPTS OK buttons=$all filtered=$vis restored=$back"); if($all -lt 20 -or $vis -lt 1 -or $back -ne $all){ $lines.Add('SCRIPTS FAIL button counts') } }catch{ $lines.Add("SCRIPTS FAIL $($_.Exception.Message)") }
         try{ $tabs.SelectedTab=$wifiTab; [Windows.Forms.Application]::DoEvents(); Fill-Grid $wifiGrid @([pscustomobject]@{Network='Home';Status='OK';Note='x'}) @('Network','Status','Note'); $wifiGrid.Rows[0].Selected=$true; $lines.Add("WIFI OK rows=$($wifiGrid.Rows.Count) verdict=$($wifiVerdict.Text.Length) chars"); $tabs.SelectedTab=$homeTab }catch{ $lines.Add("WIFI FAIL $($_.Exception.Message)") }
         try{ $tabs.SelectedTab=$wifiTab; [Windows.Forms.Application]::DoEvents(); foreach($n in 1..12){ Add-SignalSample $script:wifiSamples @{X=(Get-Date).AddSeconds($n*2);Y=[double](40+$n*3)} 90 }; Set-ChartData $wifiChart @{Series=@(@{Name='Signal %';Points=$script:wifiSamples.ToArray()});Unit='Signal %';MinY=0;MaxY=100;TimeFormat='HH:mm:ss'}; [Windows.Forms.Application]::DoEvents(); Set-WifiLive $true; $lines.Add("LIVE OK samples=$($script:wifiSamples.Count) live=$($script:wifiLive) title=$($script:wifiChartTitle.Text)"); Set-WifiLive $false; $script:wifiSamples.Clear(); $tabs.SelectedTab=$homeTab }catch{ $lines.Add("LIVE FAIL $($_.Exception.Message)") }

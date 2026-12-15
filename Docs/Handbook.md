@@ -1,6 +1,6 @@
 # PC management handbook
 
-Personal reference • Windows 11 • PC Control Center 1.14.0 • 11 December 2026
+Personal reference • Windows 11 • PC Control Center 1.15.0 • 15 December 2026
 
 Your setup is intended to make storage predictable, not to eliminate every Windows-managed file. Use this handbook whenever installing an application, creating a project, reclaiming space, or checking where files went. Keep it on C: so it is available without the external drive. This handbook ships with PC Control Center (`App\Docs\Handbook.md`) and is shown in its **Help** tab; it is updated together with the application, so the button guide always matches the installed version. Press **F1** on any dashboard tab to open the matching section.
 
@@ -106,7 +106,7 @@ Home is your dashboard. Nothing on it changes your PC.
 | Drives | Ring charts of used space on C: and D: (grey "Offline" when D: is disconnected: offline never means empty) |
 | Used space over time | Used GB on each drive, one point per storage check |
 | What uses space on C: | The largest top-level folders from the latest storage check. Sizes are file sizes; Windows hard links can make system folders look larger than the disk space they use |
-| Needs your attention | Low space, an old or missing storage check, an unregistered drive, unsaved Git work, inactive projects, rebuildable dependencies, unfinished archives. Each has a button that takes you to the right page |
+| Needs your attention | Available updates, low space, an old or missing storage check, an unregistered drive, unsaved Git work, inactive projects, rebuildable dependencies, unfinished archives. Each has a button that takes you to the right page |
 | What would you like to do? | **Check storage now** (quick C: check, about a minute), **Clean up junk files** (finds temporary files and the Recycle Bin, then asks), **See what uses space**, **Manage projects**, **Install or remove apps** |
 
 Run a storage check before and after a major installation or cleanup. A completed check can still list unreadable folders (normal for protected system folders). D: offline is normal.
@@ -127,6 +127,8 @@ Run a storage check before and after a major installation or cleanup. A complete
 | Import old D: history | Copies historical records from D:\SystemManagement to C: without deleting originals |
 | Run self-test | Runs the application's automated tests (temporary folders only; never touches your data or D:). The result appears in Activity |
 | Tidy old storage checks | Every storage check is about 8 MB. This keeps your 10 newest checks, the very first one (the baseline) and any you gave a name, and removes the rest after you confirm. Unfinished checks older than a day are removed too. Only stored scan results are deleted; no file on your PC is touched |
+| Start with Windows | Opens the app when you sign in to this PC, minimized: click its taskbar button to show it. Off until you tick it. The entry also appears on the **Startup** page; switching it off there unticks this box |
+| Update check | Switches the automatic check for new versions on or off (on by default; see **Updates**) |
 | Copy AI instructions | Copies the standing rules for AI coding assistants (handbook section 12) to the clipboard, with your development folder filled in |
 | Open logs / Open configuration | Opens those local folders |
 
@@ -193,6 +195,28 @@ Label the final setup snapshot `Clean PC - Development Setup Complete`. Keep the
 
 The app tracks installs, uninstalls and updates (each one has a before/after record under **Install history**), not manually executed installers. Installs do not silently accept agreements; an update you confirmed accepts the package agreements of the programs you chose, and the confirmation window shows that exact command. If a package requires interactive input and fails in the dashboard, use the normal terminal or official installer and audit before/after.
 
+### Updates
+
+(Sidebar: **Updates**.) Everything on this PC that has a newer version, in one tick list: programs, uv and pipx tools, global npm packages and the packages of your projects.
+
+**The check runs by itself** when you start the app (if the last one is older than 30 minutes) and every 3 hours while the app is open. It takes a few seconds and you can keep working. The number next to **Updates** in the sidebar is how many ordinary updates are waiting; Home shows it too. The check only looks, and nothing runs while the app is closed. **Check for updates** looks right now. Turn the automatic check off in **Settings, Update check**.
+
+| Button | What it does |
+|---|---|
+| Update selected | Updates every ticked row, after one confirmation that lists the exact commands |
+| Update all | Updates all ordinary programs, tools and global packages. Rows with a note are skipped |
+| Tick all / Untick all | Ticks every row that can be updated (project packages too), or none. Space or a double-click ticks one row |
+
+Ordinary programs and tools are ticked for you. These are not:
+
+- **Project packages.** An update can change how your project behaves, so tick them when you have time to test it afterwards. Node packages stay within the range in package.json. A project with uncommitted changes in package.json or its lockfile cannot be ticked: commit first.
+- **Programs with an unknown version, or that update themselves** (Battle.net, Steam).
+- **Grey rows** cannot be updated here; the note says why. *Not allowed by this project* means a newer version exists, but package.json only accepts older ones.
+
+When you confirm, everything is checked again first. Packages in the same project are updated with one command, programs one at a time. One failure does not stop the rest. The result lists every item with the version before and after, read back from the PC: *Succeeded*, *Unchanged*, *Failed* or *Refused* (nothing was run). If a Python update leaves packages that no longer fit together, the note names them. Afterwards the list is checked again.
+
+The check uses the internet through winget, uv and npm. If one of them cannot answer, the page says what could not be checked and still shows the rest.
+
 ### Cleanup
 **Find duplicate files** first asks which folders to search (your Downloads, Documents, Pictures, Videos, Music and Desktop are ticked; **Add folder...** adds more) and ignores files smaller than 1, 10 or 100 MB. Searching changes nothing. The result window lists every group of identical files with the space you could free, all ticked. Untick groups you want to leave alone and click **Move extra copies...**. Then you choose which copy stays in every chosen group: the oldest, the newest, the one with the shortest path, or the one inside a folder you pick (the oldest if a group has none there). If you confirm, the extra copies go to the **Recycle Bin** (you can restore them). Each file is compared again just before it is moved; anything that changed is left alone. System folders are never scanned.
 
@@ -222,7 +246,7 @@ The engine recognizes selected `node_modules`, `.venv` and Unity `Library` direc
 
 **Scan packages** reads everything (about a second) and remembers the result. **Filter** searches package and project names. **Type** and the second drop-down narrow the list by ecosystem and by place: *Project*, *Global*, *Tool* (uv or pipx), *User* (pip --user), *Environment* (conda), *Editor*, *Cache* or *Interpreter*. The third drop-down switches to **Several versions only**. **Open folder** opens the selected package's location, and **Copy list** puts the shown rows on the clipboard to paste into a chat or a spreadsheet.
 
-**Who uses it** lists every project or tool that has the selected package, with its version. **Status** flags a package that is installed at several versions: *Older: newest on this PC is 2.32.0* or *Newest of 3 versions*. This compares only versions already found on this PC, so it works offline and never asks the internet; caches and interpreters are not compared because they keep several versions on purpose. **Check online (optional)** is the only button that uses the network: after you confirm, it sends just the package name to pypi.org or registry.npmjs.org (Python and Node only) and tells you the newest published version. It never installs or updates anything.
+**Who uses it** lists every project or tool that has the selected package, with its version. **Status** flags a package that is installed at several versions: *Older: newest on this PC is 2.32.0* or *Newest of 3 versions*. This compares only versions already found on this PC, so it works offline and never asks the internet; caches and interpreters are not compared because they keep several versions on purpose. **Check online (optional)** is the only button that looks something up online here (the **Updates** page does it for everything): after you confirm, it sends just the package name to pypi.org or registry.npmjs.org (Python and Node only) and tells you the newest published version. It never installs or updates anything.
 
 **Measure size** measures the selected package in every place it is installed, on demand, so the scan stays fast. Links are not followed. A size starting with *>=* is a lower bound (the folder was very large, or a Python package's library files could not be located). *Link* means a pnpm link into the shared store, whose files are stored once for all projects.
 
@@ -428,7 +452,7 @@ winget upgrade
 winget upgrade --id VideoLAN.VLC --exact --source winget
 ```
 
-The first command lists updates; the second updates the example application. In PC Control Center, run **Scripts → Programs with updates**, tick the programs and click **Update selected**: it does the same per program, with a confirmation, a record and a version check afterwards. Do not blindly upgrade every app, runtime or SDK if existing projects rely on older versions. Take audits around significant upgrades.
+The first command lists updates; the second updates the example application. In PC Control Center, open **Updates** (or run **Scripts → Programs with updates**), tick the programs and click **Update selected**: it does the same per program, with a confirmation, a record and a version check afterwards. Do not blindly upgrade every app, runtime or SDK if existing projects rely on older versions. Take audits around significant upgrades.
 
 ### Uninstall
 

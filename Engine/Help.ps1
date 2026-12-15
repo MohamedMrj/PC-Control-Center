@@ -65,7 +65,7 @@ function Find-HandbookSections($Sections,[string]$Query) {
 $script:HelpTopics = @{
     'Home'='Home'; 'Settings'='Settings'
     'Overview'='Home'; 'Storage & reports'='Storage & reports'; 'Audit history'='Audit history'
-    'Software'='Software'; 'Cleanup'='Cleanup'; 'Development'='Development'; 'Projects'='Projects'
+    'Software'='Software'; 'Updates'='Updates'; 'Cleanup'='Cleanup'; 'Development'='Development'; 'Projects'='Projects'
     'Archives'='Archive, restore and back up projects'
     'Dev tools'='Dev tools'; 'System'='System and Activity'; 'Activity'='System and Activity'
     'Help'='Quick reference'; 'Scripts'='Scripts'; 'Wi-Fi'='Wi-Fi and network'; 'Startup'='Startup programs'

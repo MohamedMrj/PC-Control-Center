@@ -21,7 +21,7 @@ function Resolve-DevToolExe([string]$Exe) {
     if ($c) { $c.Source } else { '' }
 }
 
-# Runs a tool with fixed arguments; returns text and exit code. Never throws on stderr.
+# Runs a tool with fixed arguments; returns text (Out = standard output only) and exit code. Never throws on stderr.
 function Invoke-DevTool([string]$ExePath, [string[]]$ToolArgs, [int]$TimeoutSec = 120, [string]$WorkDir = '') {
     $psi = New-Object Diagnostics.ProcessStartInfo
     if ($ExePath -match '\.(cmd|bat)$') { $psi.FileName = $env:ComSpec; $psi.Arguments = '/c ""' + $ExePath + '" ' + ($ToolArgs -join ' ') + '"' }
@@ -30,8 +30,8 @@ function Invoke-DevTool([string]$ExePath, [string[]]$ToolArgs, [int]$TimeoutSec 
     $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
     $p = [Diagnostics.Process]::Start($psi)
     $so = $p.StandardOutput.ReadToEndAsync(); $se = $p.StandardError.ReadToEndAsync()
-    if (-not $p.WaitForExit($TimeoutSec * 1000)) { try { $p.Kill() } catch { }; return [pscustomobject]@{ Code = -1; Text = 'Timed out.'; TimedOut = $true } }
-    [pscustomobject]@{ Code = $p.ExitCode; Text = (($so.Result + "`n" + $se.Result).Trim()); TimedOut = $false }
+    if (-not $p.WaitForExit($TimeoutSec * 1000)) { try { $p.Kill() } catch { }; return [pscustomobject]@{ Code = -1; Text = 'Timed out.'; Out = ''; TimedOut = $true } }
+    [pscustomobject]@{ Code = $p.ExitCode; Text = (($so.Result + "`n" + $se.Result).Trim()); Out = $so.Result.Trim(); TimedOut = $false }
 }
 
 # Read-only: which tools exist, where their cache is, how big it is.

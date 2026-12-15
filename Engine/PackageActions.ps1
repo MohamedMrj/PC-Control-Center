@@ -154,3 +154,77 @@ function Invoke-PackageAction {
     }
     [pscustomobject]$out
 }
+
+# ---- Several packages at once (Updates page, 1.15.0) -----------------------------------------
+# Packages in the same place (one .venv, one project, the global npm folder, one tool) are updated with
+# ONE command. That is needed for correctness, not only speed: the first npm update changes the lockfile,
+# after which the "no uncommitted changes" check would refuse every following package, and packages that
+# belong together (react and react-dom) must be resolved together.
+
+function Get-PackagePlaceKey($Row) { (([string]$Row.Ecosystem) + '|' + ([string]$Row.Scope) + '|' + ([string]$Row.Location)).ToLowerInvariant() }
+
+# Plan for rows that share one place. Read-only. Rows that cannot be updated come back in Refused.
+function Get-PackageBatchPlan {
+    param([object[]]$Rows, [hashtable]$ExeMap = @{})
+    $res = [pscustomobject]@{ Supported = $false; Rows = @(); Refused = @(); Exe = ''; Args = @(); WorkDir = ''; Command = ''; Warnings = @() }
+    $keys = @($Rows | ForEach-Object { Get-PackagePlaceKey $_ } | Select-Object -Unique)
+    if ($keys.Count -ne 1) { throw 'A package batch must be in one place.' }
+    $ok = New-Object Collections.Generic.List[object]; $no = New-Object Collections.Generic.List[object]; $names = New-Object Collections.Generic.List[string]
+    $first = $null
+    foreach ($r in $Rows) {
+        $p = Get-PackageActionPlan -Row $r -Action Update -ExeMap $ExeMap
+        if (-not $p.Supported) { $no.Add([pscustomobject]@{ Row = $r; Reason = $p.Reason }); continue }
+        # Every update command ends with the package (or tool) name; everything before it is the same for one place.
+        $n = [string]$p.Args[-1]
+        if ($null -eq $first) { $first = $p }
+        if (-not $names.Contains($n)) { $names.Add($n) }
+        $ok.Add($r)
+    }
+    $res.Refused = $no.ToArray()
+    if ($null -eq $first) { return $res }
+    $head = @($first.Args | Select-Object -First (@($first.Args).Count - 1))
+    $res.Supported = $true; $res.Rows = $ok.ToArray(); $res.Exe = $first.Exe; $res.WorkDir = $first.WorkDir; $res.Warnings = @($first.Warnings)
+    $res.Args = @($head) + $names.ToArray()
+    $res.Command = (([string]$first.Command -split ' ', 2)[0] + ' ' + ($res.Args -join ' '))
+    $res
+}
+
+# Text of "uv pip check" when the environment has conflicts, '' when it is fine or cannot be checked.
+function Get-PythonConflictText([string]$Exe, [string]$Location) {
+    $venv = [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($Location))
+    $py = [IO.Path]::Combine($venv, 'Scripts', 'python.exe')
+    $c = Invoke-DevTool $Exe @('pip', 'check', '--python', (ConvertTo-ToolArg $py)) 60
+    if ($c.TimedOut -or $c.Code -eq 0) { return '' }
+    $l = @($c.Text -split "`r?`n" | Where-Object { $_ -match '\brequires\b' } | Select-Object -First 3)
+    ($l -join ' ').Trim()
+}
+
+# Runs the batch and reports every package honestly, by reading its folder back.
+# Result per row: Succeeded | Unchanged | Failed | Refused. Look = the owner should read the note.
+function Invoke-PackageBatchUpdate {
+    param([object[]]$Rows, [hashtable]$ExeMap = @{}, [scriptblock]$Progress)
+    $plan = Get-PackageBatchPlan -Rows $Rows -ExeMap $ExeMap
+    foreach ($x in $plan.Refused) { [pscustomobject]@{ Row = $x.Row; Before = [string]$x.Row.Version; After = ''; Result = 'Refused'; Note = $x.Reason; Look = $true } }
+    if (-not $plan.Supported) { return }
+    $isVenv = ([string]$plan.Rows[0].Ecosystem -eq 'Python' -and [string]$plan.Rows[0].Scope -eq 'Project')
+    $loc = [string]$plan.Rows[0].Location
+    $before = @{}; foreach ($r in $plan.Rows) { $before[(Get-PackageKey $r)] = (Get-PackageStateNow $r).Version }
+    $conflictBefore = if ($isVenv) { Get-PythonConflictText $plan.Exe $loc } else { '' }
+    if ($Progress) { & $Progress ('Running: ' + $plan.Command + $(if ($plan.WorkDir) { '   (in ' + $plan.WorkDir + ')' } else { '' })) }
+    $r1 = Invoke-DevTool $plan.Exe $plan.Args 900 $plan.WorkDir
+    $bad = ($r1.TimedOut -or $r1.Code -ne 0)
+    $text = ($r1.Text -replace '\s+', ' ').Trim(); if ($text.Length -gt 300) { $text = $text.Substring(0, 300) + '...' }
+    $conflict = if ($isVenv) { Get-PythonConflictText $plan.Exe $loc } else { '' }
+    $newConflict = ($conflict -and $conflict -ne $conflictBefore)
+    foreach ($r in $plan.Rows) {
+        $b = [string]$before[(Get-PackageKey $r)]; $a = Get-PackageStateNow $r
+        $o = [pscustomobject]@{ Row = $r; Before = $b; After = [string]$a.Version; Result = ''; Note = ''; Look = $false }
+        if (-not $a.Present) { $o.Result = 'Failed'; $o.Note = 'The package is missing after the update. Check the project.' }
+        elseif ($o.After -ne $b) { $o.Result = 'Succeeded'; if ($bad) { $o.Note = "The tool also reported an error: $text" } }
+        elseif ($bad) { $o.Result = 'Failed'; $o.Note = "The tool reported an error (exit code $($r1.Code)). $text" }
+        else { $o.Result = 'Unchanged'; $o.Note = 'The tool finished, but kept this version (other packages or the project may require it).' }
+        if ($newConflict) { $o.Note = ("$($o.Note) Packages in this environment no longer fit together: $conflict").Trim() }
+        $o.Look = [bool]($o.Note -and ($bad -or $newConflict -or $o.Result -ne 'Succeeded'))
+        $o
+    }
+}

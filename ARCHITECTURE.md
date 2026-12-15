@@ -26,6 +26,7 @@
 | `Engine\Check-Installed.ps1` | Worker entry run before every install (1.13.1): read-only `winget list --id <ID> --exact` (`Get-WingetInstalledInfo`), writes `Installed.json`. The dashboard then confirms the install, or shows "Already installed" with Update / Show in list / Uninstall |
 | `Engine\Search-Apps.ps1` | Worker entry for Apps, Search: read-only `winget search` in the winget source, writes `SearchResults.json` with exact ids for the result's Install... and Details |
 | `Engine\StartupManager.ps1`, `Engine\Startup-Action.ps1` | Startup entries (Run keys, Startup folders) and their StartupApproved flag. `Startup-Action.ps1` turns one entry (`-Scope -Kind -Name`) or several (`-Entry 'Scope|Kind|Name',...`) off or on and verifies each |
+| `Engine\AutoStart.ps1` | Start with Windows: the app's own entry in the user's Run key (`Test-AutoStart`, `Set-AutoStart`) |
 | `Engine\FileIndex.ps1` | Find files (1.14.0), compiled C# in namespace `PCC`: `FileSearchIndex` (build with FindFirstFileEx, carry-forward of unreadable folders, binary save/load, in-memory search with the query syntax), `IndexJob` (background build or load), `IndexOverlay` (live changes, thread-safe) and `IndexWatcher` (FileSystemWatcher per root). `Get-FileIndexPath`, `Get-FileIndexRoots` |
 | `Engine\Build-FileIndex.ps1` | Separate-process index build, used elevated by **Index protected folders too...**: drive roots only, output only `Logs\Index\FileIndex.bin` |
 | `Engine\Help.ps1` | Parses `Docs\Handbook.md` into sections and commands; maps tabs to topics |
@@ -34,6 +35,7 @@
 | `Engine\Install-Tracked.ps1` | Winget install/uninstall/upgrade with before/after snapshots. `-Action upgrade` reads the installed version before and after and writes the outcome (`Get-UpgradeOutcome`) |
 | `Engine\Winget.ps1` | Plain-language winget exit codes; language-independent table parser (`ConvertFrom-WingetTables`: columns from the header row above the dash rule); `Get-WingetUpgrades` (rows with Id, Version, Available, Section Normal/Explicit/Pinned, Unknown, InAll, Selectable, Note); `Get-WingetInstalledVersion` |
 | `Engine\Update-Programs.ps1` | Worker entry for Update selected / Update all: re-reads the update list, refuses ids that left it, runs ids one at a time through Install-Tracked, writes `UpdateResult.json` |
+| `Engine\Updates.ps1`, `Engine\Check-Updates.ps1`, `Engine\Update-Selected.ps1` | Updates page (1.15.0): combined list of winget and package updates (`Get-AllUpdates`, cached in `Logs\Checks\Updates.json`), the quiet check's worker entry, and the worker entry that applies chosen ids. Batches per place: `Get-PackageBatchPlan` / `Invoke-PackageBatchUpdate` in `PackageActions.ps1` |
 | `Engine\Optimize-Windows.ps1` | One-time Windows debloat/privacy script (elevated, hidden; output shown in the app) |
 | `Import-History.ps1` | Copies v1.0/1.1 history from `D:\SystemManagement` |
 | `Launcher\Launcher.cs`, `Launcher\Build-Launcher.ps1` | Build `PC Control Center.exe`, a Windows-subsystem launcher with no console window. It starts powershell.exe with CreateNoWindow and reports a failed start with a dialog and a log. Build output, not committed |
@@ -70,6 +72,18 @@ poll 700 ms: finished jobs | reload after the elevated build | overlay.RebuildRe
 - **Search.** One linear pass over the names with AND terms, which stays under 250 ms for 500,000 names. Rows beyond `max` are counted but not returned. The sort covers every match, so the grid's column headings drive the sort box instead of sorting the 1,000 rows shown.
 - **Overlay.** It keeps `added` (path to entry), `shadowed` (an index entry replaced by a newer one) and `deleted` (paths; a deleted folder hides everything under it). Watcher events arrive on pool threads, so every access holds a lock. `ClearBefore` drops what a finished rebuild already contains, but keeps a rebuild request made after that rebuild started.
 - **Elevation.** The dashboard never elevates itself. `Start-ElevatedTask` runs `Build-FileIndex.ps1`, and when it succeeds the page reloads the file. A normal refresh that is running when the button is pressed is cancelled, and no automatic refresh starts while the elevated task runs, so the administrator scan is not overwritten.
+
+## Updates (1.15.0)
+
+```
+$updPoll (1.5 s) -> Step-UpdateCheck -> Test-UpdateCheckDue (start: >30 min old; open: every 3 h; failed: 30 min later)
+                 -> Start-WorkerProcess Check-Updates.ps1 in Logs\Checks\UpdateCheck   (NOT $script:task: buttons stay usable)
+                 -> Read-UpdatesCache -> Show-Updates, Refresh-Home
+Update selected  -> confirmation -> ids to Logs\Checks\ChosenUpdates.json -> Start-Task Update-Selected.ps1
+                 -> UpdateResult.json -> Show-UpdateSummary; Request-UpdateRecheck looks again when the task ends
+```
+
+A check never starts while a task runs, and a check that was running when an update starts is dropped, because its answer would be out of date. npm's `wanted` is the newest version package.json allows; pnpm's `wanted` is only the lockfile version, so pnpm is asked with `--compatible` and its `latest` is used. `npm outdated` exits with 1 when it finds something. Read `Invoke-DevTool`'s `Out` for JSON, because `Text` also contains stderr.
 
 ## Navigation history
 

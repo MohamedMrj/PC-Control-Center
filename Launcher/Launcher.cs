@@ -10,8 +10,10 @@ using System.Windows.Forms;
 static class PccLauncher
 {
     [STAThread]
-    static int Main()
+    static int Main(string[] args)
     {
+        // The only option; anything else is ignored and never passed on.
+        bool minimized = Array.IndexOf(args, "--minimized") >= 0;
         string dir = AppDomain.CurrentDomain.BaseDirectory;
         string script = Path.Combine(dir, "Dashboard.ps1");
         string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
@@ -20,7 +22,7 @@ static class PccLauncher
             MessageBox.Show("Dashboard.ps1 was not found next to the launcher:\n" + dir, "PC Control Center", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 2;
         }
-        var psi = new ProcessStartInfo(ps, "-NoLogo -NoProfile -STA -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\"");
+        var psi = new ProcessStartInfo(ps, "-NoLogo -NoProfile -STA -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\"" + (minimized ? " -Minimized" : ""));
         psi.UseShellExecute = false;
         psi.CreateNoWindow = true;
         psi.WorkingDirectory = dir;

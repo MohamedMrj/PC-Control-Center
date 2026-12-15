@@ -17,6 +17,7 @@ The priorities are the owner's. Each item ships with tests, an updated handbook 
 | 10 | Results you can act on | **Done in 1.12.0:** action buttons and tick lists in the results window; Update selected / Update all for winget upgrades (re-validated, one at a time, verified); open actions for Health check, Startup programs, Find leftovers, services, scheduled tasks, drivers and event logs; Update app on the Apps page; a Back button on every page. **Done in 1.13.0:** Install from Search results, Turn off/on selected for Startup programs, the clean-up previews (junk, dev caches, duplicates, rebuildable folder) as results with tick lists. Next (from the plan inventory, each needs the owner's decision first): Optimization advisor tips that run their fix, Disable selected for scheduled tasks (a new rule), Forget selected for saved Wi-Fi networks. Plan: [Docs/Plan-Actionable-Results.md](Docs/Plan-Actionable-Results.md) |
 
 | 11 | Find files | **Done in 1.14.0:** instant name search across C: and the external drive (in-memory index, saved to disk, live updates, filters for extension, size, date and folder), optional administrator scan for protected folders. Possible next steps: search inside file contents (would need a much larger index), a right-click menu, several selected rows at once, and folders to leave out |
+| 12 | Updates | **Done in 1.15.0:** automatic check while the app is open, and one tick list for programs, tools and packages. Possible next: a notification while the app is closed (needs a scheduled task) |
 
 ## Known technical debt
 
