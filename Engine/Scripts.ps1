@@ -132,8 +132,11 @@ function Get-ScriptCatalog {
         Write-Host ''
         Write-Host 'By CPU time since start:'
         Show-Table ($p | Sort-Object { [double]$_.CPU } -Descending | Select-Object -First 15 | ForEach-Object { [pscustomobject]@{ Name = $_.ProcessName; Id = $_.Id; CpuSeconds = [math]::Round([double]$_.CPU, 1); MemoryMB = [math]::Round($_.WorkingSet64 / 1MB) } }) }))
-    $c.Add((New-ScriptItem 'startup-items' 'Inventory' 'Startup programs' 'ReadOnly' $false 'Everything that starts with Windows or at sign-in (Run keys, Startup folders).' 'Get-CimInstance Win32_StartupCommand' {
-        Show-Table (Get-CimInstance Win32_StartupCommand | Sort-Object Name | ForEach-Object { [pscustomobject]@{ Name = $_.Name; User = $_.User; Command = $_.Command } }) 260 }))
+    $c.Add((New-ScriptItem 'startup-items' 'Inventory' 'Startup programs' 'ReadOnly' $false 'Everything that starts with the PC: sign-in entries, Startup folders, services, scheduled tasks and Store apps. Windows and Microsoft services are left out.' 'Run keys, Win32_Service, Task Scheduler (read only)' {
+        . "$PSScriptRoot\StartupManager.ps1"; . "$PSScriptRoot\StartupSystem.ps1"
+        $r = Get-StartupReport
+        Show-Table ($r.Entries | Where-Object { -not $_.BuiltIn } | Sort-Object Title | ForEach-Object { [pscustomobject]@{ Status = $_.Status; Name = $_.Title; StartsAs = $_.Type; Command = $_.Command } }) 260
+        foreach ($p in $r.Problems) { Write-Host "Could not read: $p. This list is incomplete." } }))
     $c.Add((New-ScriptItem 'scheduled-tasks' 'Inventory' 'Non-Microsoft scheduled tasks' 'ReadOnly' $false 'Scheduled tasks created by programs other than Windows, with state and last run. Worth a look for software you forgot about.' 'Get-ScheduledTask' {
         $t = @(Get-ScheduledTask | Where-Object { $_.TaskPath -notlike '\Microsoft\*' })
         Show-Table ($t | ForEach-Object { $i = $_ | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue

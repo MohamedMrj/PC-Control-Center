@@ -1230,23 +1230,27 @@ function Show-ActionResult([string]$title,[string]$text,[string]$verdict,[string
 # current state. The id is Scope|Kind|Name; Engine\Startup-Action.ps1 re-reads the list and accepts only exact matches.
 function ConvertTo-StartupId($e){ "$($e.Scope)|$($e.Kind)|$($e.Name)" }
 function Get-StartupActionSpec {
-    $entries=@(Get-StartupEntries)
+    $report=Get-StartupReport; $entries=@($report.Entries | Where-Object { -not $_.BuiltIn })
     $open=@((New-PageAction 'Open Startup page' 'startupTab'),(New-OpenAction 'Windows startup settings' 'startupapps'))
     if(-not $entries.Count){ return @{Actions=$open} }
     @{
-        Hint='Tick entries, then Turn off selected or Turn on selected. Reversible: nothing is deleted. This list shows the state right now.'
-        Columns=@('Status','Name','Where','Publisher')
-        Rows=@(foreach($e in @($entries | Sort-Object { if($_.Enabled){0}else{1} },{ $_.Name })){ @{Id=(ConvertTo-StartupId $e);Values=@([string]$e.Status,[string]$e.Name,$(if($e.NeedsAdmin){"$($e.Where) (needs admin)"}else{[string]$e.Where}),[string]$e.Publisher);Checked=$false;InAll=$false} })
+        Hint='Tick entries, then Turn off selected or Turn on selected. Nothing is deleted. Greyed-out rows are view only.'+$(if($report.Problems.Count){' INCOMPLETE, could not read: '+($report.Problems -join '; ')}else{''})
+        Columns=@('Status','Name','Starts as','Where','Publisher')
+        Rows=@(foreach($e in @($entries | Sort-Object { if($_.Enabled){0}else{1} },{ if($_.CanChange){0}else{1} },{ $_.Title })){ @{Id=(ConvertTo-StartupId $e);Values=@([string]$e.Status,[string]$e.Title,[string]$e.Type,$(if(-not $e.CanChange){"$($e.Where) (view only)"}elseif($e.NeedsAdmin){"$($e.Where) (needs admin)"}else{[string]$e.Where}),[string]$e.Publisher);Checked=$false;Selectable=[bool]$e.CanChange;InAll=$false} })
         Actions=@(
             @{Text='Turn off selected';Kind='change';Needs='selection';Run={ param($ids) Start-StartupChange $ids $false }}
             @{Text='Turn on selected';Kind='change';Needs='selection';Run={ param($ids) Start-StartupChange $ids $true }}
         )+$open
     }
 }
+function Get-ServiceChangeNote([bool]$enable){
+    if($enable){ return 'Services: the automatic start they had is put back. They start the next time the PC starts.' }
+    'Services: the start type becomes Manual. A service that runs now keeps running until you restart the PC. Its program may not work until the service is started, and may start it by itself. An update of the program can turn it on again.'
+}
 function Start-StartupChange([string[]]$ids,[bool]$enable){
     if($null -ne $script:task){ throw 'Another operation is already running.' }
     $verb=$(if($enable){'on'}else{'off'})
-    $now=@(Get-StartupEntries)
+    $now=@((Get-StartupReport).Entries | Where-Object { $_.CanChange })
     $chosen=@(foreach($id in @($ids | Select-Object -Unique)){ $now | Where-Object { (ConvertTo-StartupId $_) -ceq $id } | Select-Object -First 1 })
     if(-not $chosen.Count){ throw 'None of the ticked entries is in the startup list any more. Run Startup programs again.' }
     $todo=@($chosen | Where-Object { $_.Enabled -ne $enable })
@@ -1254,11 +1258,12 @@ function Start-StartupChange([string[]]$ids,[bool]$enable){
     $admin=@($todo | Where-Object { $_.NeedsAdmin }).Count
     $lines=New-Object 'System.Collections.Generic.List[string]'
     $lines.Add("Turn $verb $($todo.Count) startup entr$(if($todo.Count -eq 1){'y'}else{'ies'}):"); $lines.Add('')
-    foreach($e in $todo){ $lines.Add("  $($e.Name)   ($($e.Where))"); $lines.Add("    runs: $($e.Command)") }
+    foreach($e in $todo){ $lines.Add("  $($e.Title)   ($($e.Where))"); $lines.Add("    runs: $($e.Command)") }
     $skipped=$chosen.Count-$todo.Count
     if($skipped){ $lines.Add(''); $lines.Add("$skipped ticked entr$(if($skipped -eq 1){'y is'}else{'ies are'}) already $verb and stay as they are.") }
     $lines.Add('')
     $lines.Add($(if($enable){'They will start with Windows again.'}else{'They will no longer start with Windows. Nothing is deleted: Turn on undoes it, here or on the Startup page.'}))
+    if(@($todo | Where-Object { $_.Kind -eq 'Service' }).Count){ $lines.Add((Get-ServiceChangeNote $enable)) }
     $lines.Add('Each change is checked by reading it back. An entry that changed since this list was read is left alone.')
     if($admin){ $lines.Add(''); $lines.Add("$admin of them apply to all users, so Windows asks for administrator permission once for the whole change.") }
     $r=Show-TextDialog "Turn $verb startup entries?" ($lines -join "`r`n") "Turn $verb $($todo.Count)" ''
@@ -1529,8 +1534,9 @@ $script:wifiTimer.Add_Tick({ try{ if($script:wifiLive -and $tabs.SelectedTab -eq
 $script:wifiLiveBtn=Add-ActionCard $wifiRow1 'Start live signal' { Set-WifiLive (-not $script:wifiLive) } $false
 # ---- Startup page: turn programs that start with Windows off or on (reversible, nothing deleted) ----
 . "$engine\StartupManager.ps1"
+. "$engine\StartupSystem.ps1"
 . "$engine\AutoStart.ps1"
-$script:startupRows=@(); $script:startupDirty=$true
+$script:startupRows=@(); $script:startupProblems=@(); $script:startupDirty=$true
 $startupTab=Tab-New 'Startup' 'Startup programs' 'Choose which programs start with Windows. Turning one off is reversible; nothing is deleted.' 0xE7E8 'Startup'
 $startupBar=Panel-Flow 'TopDown'; $startupBar.WrapContents=$false
 $startupRow=Panel-Flow; $startupBar.Controls.Add($startupRow)
@@ -1538,25 +1544,46 @@ $startupRow=Panel-Flow; $startupBar.Controls.Add($startupRow)
 [void](Add-ActionCard $startupRow 'Turn off selected' { Set-SelectedStartup $false })
 [void](Add-ActionCard $startupRow 'Turn on selected' { Set-SelectedStartup $true })
 [void](Add-ActionCard $startupRow 'Windows startup settings' { Start-Process 'ms-settings:startupapps' } $false)
-$startupInfo=Text-Label 'Entries for all users need administrator rights to change (one Windows prompt). Turning an entry off only tells Windows to skip it at sign-in, exactly like Task Manager.' 9
+$script:startupSystem=New-Object Windows.Forms.CheckBox; $script:startupSystem.Text='Show Windows and Microsoft services and tasks (view only)'; $script:startupSystem.AutoSize=$true; $script:startupSystem.Margin=New-Object Windows.Forms.Padding(10,8,4,4); $startupBar.Controls.Add($script:startupSystem)
+$script:startupSystem.Add_CheckedChanged({ try{ Show-StartupRows }catch{ Set-Status "Startup list: $($_.Exception.Message)" 'warn' } })
+$startupInfo=Text-Label 'Sign-in entries, services, scheduled tasks and Store apps that start with the PC.' 9
 $startupBar.Controls.Add($startupInfo)
 $startupGrid=Grid-New; Tab-Layout $startupTab $startupGrid $startupBar
 function Show-Startup {
-    $script:startupRows=@(Get-StartupEntries)
-    $view=@($script:startupRows | Sort-Object { if($_.Enabled){0}else{1} },{ $_.Name } | ForEach-Object { [pscustomobject]@{Status=$_.Status;Name=$_.Name;Where=$_.Where;Publisher=$_.Publisher;Admin=$(if($_.NeedsAdmin){'Needs admin'}else{''});Command=$_.Command} })
-    Fill-Grid $startupGrid $view @('Status','Name','Where','Publisher','Admin','Command')
-    $on=@($script:startupRows | Where-Object { $_.Enabled }).Count
-    $startupInfo.Text="$on of $($script:startupRows.Count) startup entries are on. Entries for all users need administrator rights to change (one Windows prompt). Turning an entry off only tells Windows to skip it at sign-in, exactly like Task Manager."
+    $form.Cursor=[Windows.Forms.Cursors]::WaitCursor
+    try{ $report=Get-StartupReport }finally{ $form.Cursor=[Windows.Forms.Cursors]::Default }
+    $script:startupRows=@($report.Entries); $script:startupProblems=@($report.Problems)
+    Show-StartupRows
     $script:startupDirty=$false
+}
+# Fills the grid from the last reading. Windows' own services and tasks stay hidden until the box is ticked.
+function Show-StartupRows {
+    $rows=@($script:startupRows | Where-Object { $script:startupSystem.Checked -or -not $_.BuiltIn })
+    $view=@($rows | Sort-Object { if($_.Enabled){0}else{1} },{ if($_.CanChange){0}else{1} },{ $_.Title } | ForEach-Object {
+        $change=$(if($_.Locked -in @('Windows','Security','Driver','Unknown program')){"View only ($($_.Locked.ToLowerInvariant()))"}elseif($_.Locked){$_.Locked}elseif($_.NeedsAdmin){'Yes, needs admin'}else{'Yes'})
+        [pscustomobject]@{Status=$_.Status;Name=$_.Title;StartsAs=$_.Type;Where=$_.Where;Publisher=$_.Publisher;CanChange=$change;Command=$_.Command;EntryId=(ConvertTo-StartupId $_)} })
+    Fill-Grid $startupGrid $view @('Status','Name','StartsAs','Where','Publisher','CanChange','Command','EntryId')
+    $startupGrid.Columns['EntryId'].Visible=$false; $startupGrid.Columns['Status'].FillWeight=45
+    $on=@($rows | Where-Object { $_.Enabled }).Count; $hidden=$script:startupRows.Count-$rows.Count
+    $startupInfo.Text="$on of $($rows.Count) startup entries are on."+$(if($hidden){" $hidden Windows and Microsoft services and tasks are hidden."}else{''})+' Turning an entry off never deletes anything.'+$(if($script:startupProblems.Count){"`r`nINCOMPLETE, could not read: $($script:startupProblems -join '; ')"}else{''})
+}
+function Get-StartupLockedText($e){
+    if($e.Kind -eq 'Store'){ return "'$($e.Title)' is a Store app. Click Windows startup settings to turn it off or on." }
+    if($e.Kind -eq 'Policy'){ return "'$($e.Title)' is set by a policy, so it cannot be changed here." }
+    if($e.Kind -eq 'Task' -and -not $e.BuiltIn){ return "'$($e.Title)' is a scheduled task. Change it in Windows Task Scheduler: the result of Scripts, Non-Microsoft scheduled tasks has a button that opens it." }
+    "'$($e.Title)' is view only. Windows, Microsoft, security and driver services and tasks are protected here, because turning one off can break the PC."
 }
 function Set-SelectedStartup([bool]$enable){
     if($startupGrid.SelectedRows.Count -ne 1){ throw 'Select one startup entry first.' }
-    $r=$startupGrid.SelectedRows[0]; $name=[string]$r.Cells['Name'].Value; $where=[string]$r.Cells['Where'].Value
-    $e=@($script:startupRows | Where-Object { $_.Name -ceq $name -and $_.Where -ceq $where }) | Select-Object -First 1
+    $id=[string]$startupGrid.SelectedRows[0].Cells['EntryId'].Value
+    $e=@($script:startupRows | Where-Object { (ConvertTo-StartupId $_) -ceq $id }) | Select-Object -First 1
     if(-not $e){ throw 'That entry is no longer in the list. Click Refresh list.' }
+    $name=$e.Title
+    if(-not $e.CanChange){ Alert (Get-StartupLockedText $e); return }
     if($e.Enabled -eq $enable){ Alert "'$name' is already $(if($enable){'on'}else{'off'})."; return }
     $verb=$(if($enable){'on'}else{'off'})
     $msg="Turn $verb '$name'?`r`n`r`nWhere: $($e.Where)`r`nRuns: $($e.Command)`r`n`r`n"+$(if($enable){'It will start with Windows again.'}else{'It will no longer start with Windows. Nothing is deleted; use Turn on to undo.'})
+    if($e.Kind -eq 'Service'){ $msg+="`r`n`r`n"+(Get-ServiceChangeNote $enable) }
     if($e.NeedsAdmin){ $msg+="`r`n`r`nThis entry is for all users, so Windows will ask for administrator permission." }
     if(-not (Ask $msg)){ return }
     $cmd='& '+(Quote-PS (Join-Path $engine 'Startup-Action.ps1'))+' -Action '+$(if($enable){'Enable'}else{'Disable'})+' -Scope '+$e.Scope+' -Kind '+$e.Kind+' -Name '+(Quote-PS $e.Name)
@@ -3893,7 +3920,7 @@ if($env:PCC_SMOKE_RESULT){
         }catch{ $script:ViewerShownHook=$null; $lines.Add("ACTIONS FAIL $($_.Exception.Message)") }
         # Result actions (1.13.0): startup spec from the live list (read-only), search spec from a fake result, clean-up guards.
         try{
-            $ss=Get-StartupActionSpec; $live=@(Get-StartupEntries).Count; $srows=@(Get-SpecValue $ss 'Rows' @())
+            $ss=Get-StartupActionSpec; $live=@((Get-StartupReport).Entries | Where-Object { -not $_.BuiltIn }).Count; $srows=@(Get-SpecValue $ss 'Rows' @())
             $idsOk=(@($srows | Where-Object { ([string]$_.Id).Split([char[]]@('|'),3).Count -ne 3 }).Count -eq 0)
             $acts=(@($ss.Actions | ForEach-Object { $_.Text }) -join ',')
             $lines.Add("STARTUPSPEC OK rows=$($srows.Count) live=$live idsOk=$idsOk actions=[$acts]")
@@ -3930,7 +3957,10 @@ if($env:PCC_SMOKE_RESULT){
             $lines.Add("NAVBACK OK label=[$($lab.Substring(1).Trim())] scripts-activity-back=$r1 apps-help-back=$r2 back-again=$r3 empty=$r4 hiddenSkipped=$r5 visible=$vis activity=[$r6] -> $r7")
             if($r1 -ne 'Scripts' -or $r2 -ne 'Software' -or $r3 -ne 'Home' -or $r4 -ne 'Home' -or $r5 -ne 'Home' -or $vis -or $r6 -ne 'Back to Scripts' -or $r7 -ne 'Scripts' -or $lab -notmatch 'Back to Scripts'){ $lines.Add('NAVBACK FAIL') }
         }catch{ $lines.Add("NAVBACK FAIL $($_.Exception.Message)") }
-        try{ $tabs.SelectedTab=$startupTab; [Windows.Forms.Application]::DoEvents(); $lines.Add("STARTUP OK rows=$($startupGrid.Rows.Count) on=$(@($script:startupRows | Where-Object { $_.Enabled }).Count) info=$($startupInfo.Text.Substring(0,30))"); if($startupGrid.Rows.Count -lt 1){ $lines.Add('STARTUP FAIL empty') }; $tabs.SelectedTab=$homeTab }catch{ $lines.Add("STARTUP FAIL $($_.Exception.Message)") }
+        try{ $tabs.SelectedTab=$startupTab; [Windows.Forms.Application]::DoEvents(); $lines.Add("STARTUP OK rows=$($startupGrid.Rows.Count) on=$(@($script:startupRows | Where-Object { $_.Enabled }).Count) info=$($startupInfo.Text.Substring(0,30))"); if($startupGrid.Rows.Count -lt 1){ $lines.Add('STARTUP FAIL empty') }
+            $n1=$startupGrid.Rows.Count; $script:startupSystem.Checked=$true; $n2=$startupGrid.Rows.Count; $script:startupSystem.Checked=$false
+            $lines.Add("STARTUPKINDS OK shown=$n1 withWindows=$n2 all=$($script:startupRows.Count) kinds=[$((@($script:startupRows | Group-Object Kind | ForEach-Object { "$($_.Name)=$($_.Count)" })) -join ',')] problems=$($script:startupProblems.Count)")
+            if($n2 -ne $script:startupRows.Count -or $n2 -le $n1 -or $startupGrid.Rows.Count -ne $n1 -or $script:startupProblems.Count -or @($script:startupRows | Where-Object { $_.BuiltIn -and $_.CanChange }).Count){ $lines.Add('STARTUPKINDS FAIL counts') } $tabs.SelectedTab=$homeTab }catch{ $lines.Add("STARTUP FAIL $($_.Exception.Message)") }
         try{ $wb=Get-WifiBasicInfo; $lines.Add("WIFIBASIC OK $(if($wb){"state=$($wb.State) ch=$($wb.Channel) signal=$($wb.Signal) rssi=$($wb.RssiDbm)"}else{'no adapter'})") }catch{ $lines.Add("WIFIBASIC FAIL $($_.Exception.Message)") }
         if($env:PCC_SMOKE_DIALOG_DIR){
             # Test hook: show each dialog, capture it after a moment, close it with Cancel (nothing is changed).

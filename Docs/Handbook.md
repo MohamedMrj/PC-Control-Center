@@ -1,6 +1,6 @@
 # PC management handbook
 
-Personal reference • Windows 11 • PC Control Center 1.15.0 • 15 December 2026
+Personal reference • Windows 11 • PC Control Center 1.16.0 • 15 December 2026
 
 Your setup is intended to make storage predictable, not to eliminate every Windows-managed file. Use this handbook whenever installing an application, creating a project, reclaiming space, or checking where files went. Keep it on C: so it is available without the external drive. This handbook ships with PC Control Center (`App\Docs\Handbook.md`) and is shown in its **Help** tab; it is updated together with the application, so the button guide always matches the installed version. Press **F1** on any dashboard tab to open the matching section.
 
@@ -307,7 +307,21 @@ Windows 11 hides the network name, access point and security from `netsh` until 
 
 ### Startup programs
 
-(Sidebar: **Tools, Startup**.) Every program that starts with Windows: your sign-in entries, all-users entries (registry and the Startup folders) and 32-bit entries, with status, publisher and the command. **Turn off selected** and **Turn on selected** work like the Startup tab of Task Manager: they set a flag that tells Windows to skip the entry at sign-in. Nothing is deleted, so **Turn on** always undoes it. A confirmation shows what the entry runs. Entries marked *Needs admin* apply to all users: Windows asks for administrator permission and the result appears in a results window. The list is read when you open the page; **Refresh list** reads it again. The same switches are on the result of **Scripts, Startup programs**: tick several entries there and turn them all off or on at once (one administrator prompt covers every all-users entry you ticked). Programs that start in other ways (services, scheduled tasks) are not listed here: see Scripts, *Non-Microsoft scheduled tasks* and *Automatic services that are stopped*.
+(Sidebar: **Tools, Startup**.) The programs that start with the PC, with status, how each one starts, publisher and the command:
+
+| Starts as | What it is | Change it here? |
+| --- | --- | --- |
+| Sign-in entry | Registry entries and the Startup folders, for you or for all users | Yes |
+| Service | A background program that Windows starts with the PC, before you sign in. Remote Mouse and Tailscale work this way | Yes, for installed programs. Windows, Microsoft, security and driver services are view only |
+| Scheduled task | A task that runs at startup or at sign-in | No, use Task Scheduler |
+| Store app | A Microsoft Store app | No, use **Windows startup settings** |
+| Policy | Set by an organisation or a program | No |
+
+Windows and Microsoft services and tasks are hidden; tick **Show Windows and Microsoft services and tasks** to see them.
+
+**Turning a service off** sets its start type to Manual. Windows asks for administrator permission. A service that is running keeps running until you restart the PC. The program may not work until its service is started, and it may start the service by itself. **Turn on** puts back the automatic start it had. A service you turned off here stays in the list as Off. An update of the program can turn it on again.
+
+For sign-in entries, **Turn off selected** and **Turn on selected** work like the Startup tab of Task Manager: they set a flag that tells Windows to skip the entry at sign-in. Nothing is deleted, so **Turn on** always undoes it. A confirmation shows what the entry runs. Entries marked *Needs admin* apply to all users: Windows asks for administrator permission and the result appears in a results window. The list is read when you open the page; **Refresh list** reads it again. The same switches are on the result of **Scripts, Startup programs**: tick several entries there and turn them all off or on at once (one administrator prompt covers every all-users entry you ticked). Not listed: entries that run only once (RunOnce), and scheduled tasks that Windows hides from your account.
 
 ### Development
 

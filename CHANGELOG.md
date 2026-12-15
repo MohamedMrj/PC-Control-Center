@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.16.0 - 15 December 2026 (Startup: everything that starts with the PC)
+
+- **The Startup page now also lists services, scheduled tasks, Store apps and policy entries.** Before, it read only the sign-in entries (registry and Startup folders), so a program such as Remote Mouse, which starts through a Windows service, was missing. New columns show how each entry starts and whether you can change it here.
+- **Turn services of installed programs off and on.** Off sets the start type to Manual; on puts back the automatic (or delayed) start it had. It asks first, needs one administrator prompt and is verified by reading it back. A running service is not stopped: the change counts from the next restart. A service that the app turned off stays in the list as Off.
+- **Protected, view only:** services from Windows and Microsoft, antivirus and firewall products, and drivers (AMD, NVIDIA, Intel, Realtek and others). Windows and Microsoft services and tasks are hidden until you tick **Show Windows and Microsoft services and tasks**. Scheduled tasks and Store apps are view only here; the page says where to change them.
+- **A source that cannot be read is named**, and the list is marked as incomplete.
+- **Scripts, Startup programs** shows the same list, with the same switches.
+- **Tests: 473 in total (13 new)**, in `Tests\StartupSystem.Tests.ps1`, with fake services and registry keys.
+
 ## 1.15.0 - 15 December 2026 (Updates: automatic check, and update many things in one go)
 
 - **New page: Updates** (sidebar, under Your PC). One tick list of everything with a newer version: programs (winget), uv and pipx tools, global npm packages, and the Python and Node packages of your projects. **Update selected** updates everything you ticked after one confirmation. **Update all** takes the ordinary programs and tools. **Tick all** also ticks the project packages.
