@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.1 - 15 December 2026 (false Battle.net update, and results shown once)
+
+- **Fixed: an update that was not one.** Battle.net was listed with the update 2.0.0.4232, but that is the version of its setup file; the installed program was 2.54.1. When winget does not know the installed version, the app now reads it from the program file. If that is not older than the offer, the row is greyed out with the reason.
+- **Fixed: "requires an install folder" when updating.** The update is now tried once more with the folder the program is in now, never a new one. If Windows has no folder on record, the message says to use the program's own update option (before, it gave advice for installing).
+- **Updates with an unknown version can be verified** when the program file has a version.
+- **Fixed: the same result appeared twice**, on Activity and in a window. A plain result now stays on Activity. A result with buttons, a tick list or a saved report opens in one window, over the page you started from.
+- **Tests: 480 in total (7 new)**, in `Tests\UnknownVersion.Tests.ps1`. The smoke test checks that each kind of result opens in one place.
+
 ## 1.16.0 - 15 December 2026 (Startup: everything that starts with the PC)
 
 - **The Startup page now also lists services, scheduled tasks, Store apps and policy entries.** Before, it read only the sign-in entries (registry and Startup folders), so a program such as Remote Mouse, which starts through a Windows service, was missing. New columns show how each entry starts and whether you can change it here.

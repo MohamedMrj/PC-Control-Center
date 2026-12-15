@@ -164,6 +164,70 @@ function ConvertFrom-WingetUpgradeText([string]$Text) {
     }
 }
 
+# ---- Programs whose version winget cannot read (1.16.1) --------------------------
+# Windows' own list of installed programs (read-only).
+function Get-UninstallEntries {
+    foreach ($key in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*')) {
+        foreach ($e in @(Get-ItemProperty -Path $key -ErrorAction SilentlyContinue)) {
+            $p = $e.PSObject.Properties
+            if (-not $p['DisplayName'] -or -not $e.DisplayName) { continue }
+            [pscustomobject]@{ Name = [string]$e.DisplayName; Location = $(if ($p['InstallLocation']) { ([string]$e.InstallLocation).Trim('"', ' ').TrimEnd('\') } else { '' }); Icon = $(if ($p['DisplayIcon']) { [string]$e.DisplayIcon } else { '' }) }
+        }
+    }
+}
+# Version of a program file as four numbers, or '' (an installer's or uninstaller's version says nothing about the program).
+function Get-ProgramFileVersion([string]$Icon, [string]$Location) {
+    $exe = ($Icon -replace ',\s*-?\d+\s*$', '').Trim('"', ' ')
+    if ($exe -notmatch '^[A-Za-z]:\\.+\.exe$' -or (Split-Path -Leaf $exe) -match '(?i)unins|setup|install|update') { return '' }
+    if (-not $Location -or -not $exe.StartsWith($Location + '\', [StringComparison]::OrdinalIgnoreCase)) { return '' }
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { return '' }
+    $v = (Get-Item -LiteralPath $exe).VersionInfo
+    $t = '{0}.{1}.{2}.{3}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart
+    $(if ($t -eq '0.0.0.0') { '' } else { $t })
+}
+# Where a program is installed and the version of its program file. $null when the name does not point to exactly one folder.
+function Get-InstalledProgramFacts([string]$Name) {
+    if (-not $Name) { return $null }
+    $cut = $Name.EndsWith([string][char]0x2026); $stem = $Name.TrimEnd([char]0x2026)
+    $m = @(Get-UninstallEntries | Where-Object { $_.Location -match '^[A-Za-z]:\\.' -and ($_.Name -eq $Name -or ($cut -and $_.Name.StartsWith($stem, [StringComparison]::OrdinalIgnoreCase))) })
+    if (-not $m.Count -or @($m | ForEach-Object { $_.Location.ToLowerInvariant() } | Select-Object -Unique).Count -ne 1) { return $null }
+    $ver = @($m | ForEach-Object { Get-ProgramFileVersion $_.Icon $_.Location } | Where-Object { $_ }) | Select-Object -First 1
+    [pscustomobject]@{ Location = $m[0].Location; Version = [string]$ver }
+}
+# True when version A is the same as or newer than B. False when either is not a plain number version.
+function Test-VersionNotOlder([string]$A, [string]$B) {
+    foreach ($x in @($A, $B)) { if ($x -notmatch '^\d{1,9}(\.\d{1,9}){0,3}$') { return $false } }
+    $n = @(foreach ($x in @($A, $B)) {
+        $parts = @($x -split '\.'); while ($parts.Count -lt 4) { $parts += '0' }
+        [version]($parts -join '.')
+    })
+    $n[0] -ge $n[1]
+}
+# Rows with an unknown version: read the version from the program file. winget sometimes offers the version of the
+# setup program (Battle.net: setup 2.0.0, program 2.54.1); then there is nothing to update.
+function Resolve-UnknownUpgrades($Rows) {
+    foreach ($r in @($Rows)) {
+        if ($r.Unknown -and $r.Section -ne 'Pinned') {
+            $f = Get-InstalledProgramFacts $r.Name
+            if ($f -and $f.Version) {
+                $r.Version = $f.Version
+                if (Test-VersionNotOlder $f.Version $r.Available) {
+                    $r.Selectable = $false; $r.InAll = $false
+                    $r.Note = "No update needed: the installed program is $($f.Version), not older than winget's $($r.Available) (often only the version of its setup file). Use the program's own update option."
+                } else { $r.Note = "winget does not know the installed version; the program file says $($f.Version). It may update itself. Update all skips it." }
+            }
+        }
+        $r
+    }
+}
+# Installed version for checking an update: winget's answer, or the program file's version when winget does not know it.
+function Get-VersionForCheck([string]$Id, [string]$WingetPath) {
+    $i = Get-WingetInstalledInfo $Id $WingetPath
+    if (-not $i) { return $null }
+    if ($i.Unknown) { $f = Get-InstalledProgramFacts $i.Name; if ($f -and $f.Version) { return $f.Version } }
+    $i.Version
+}
+
 function Get-WingetExe([string]$WingetPath) {
     if ($WingetPath) { return $WingetPath }
     $c = Get-Command winget.exe -ErrorAction SilentlyContinue
@@ -176,7 +240,7 @@ function Get-WingetUpgrades([string]$WingetPath) {
     $w = Get-WingetExe $WingetPath
     $text = (& $w upgrade --include-unknown --accept-source-agreements --disable-interactivity 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
     $code = $LASTEXITCODE
-    $rows = @(ConvertFrom-WingetUpgradeText $text)
+    $rows = @(Resolve-UnknownUpgrades @(ConvertFrom-WingetUpgradeText $text))
     if ($code -ne 0 -and -not $rows.Count) {
         $n = (Get-WingetExitInfo $code).Name
         if ($n -notin @('UPDATE_NOT_APPLICABLE', 'NOT_FOUND')) { throw (Get-WingetFailText $code 'Reading the update list') }
@@ -252,7 +316,7 @@ function Get-WingetInstalledVersion([string]$Id, [string]$WingetPath) {
 function Get-UpgradeOutcome([string]$Before, [string]$After, [string]$Available, $ExitCode) {
     $info = Get-WingetExitInfo $ExitCode
     $ok = ($info.Name -eq 'OK')
-    $why = if ($ok) { '' } else { "$($info.Message) $($info.Fix)".Trim() }
+    $why = if ($ok) { '' } elseif ($info.NeedsLocation) { 'This update needs the program''s install folder, and Windows has no usable folder on record for it. Nothing was changed. Open the program and use its own update option.' } else { "$($info.Message) $($info.Fix)".Trim() }
     $mk = { param($r, $n) [pscustomobject]@{ Result = $r; Before = $Before; After = $(if ($null -eq $After) { '' } else { $After }); Available = $Available; ExitCode = $ExitCode; Hex = $info.Hex; Note = $n } }
     if ($null -eq $After -or $After -eq '') {
         return (& $mk 'Failed' $(if ($ok) { 'winget no longer lists the program after the update. Check it in Apps.' } else { $why }))

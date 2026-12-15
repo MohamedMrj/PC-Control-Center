@@ -1340,6 +1340,7 @@ function Start-ProgramUpdate([string[]]$ids){
     $lines.Add('  - Each program is updated on its own, then its installed version is read back to confirm the update.')
     $lines.Add('  - The package agreements of these programs are accepted for you (that is what the command above says).')
     $lines.Add('  - An installer may show its own window or a Windows permission prompt (UAC). Close the programs first if you can.')
+    $lines.Add('  - If an update insists on an install folder, the folder the program is in now is used.')
     $lines.Add('  - Every update is recorded under Logs\Installations, like installs.')
     $r=Show-TextDialog 'Update programs?' ($lines -join "`r`n") "Update $($ids.Count) program(s)" ''
     if(-not $r.OK){ Set-Status 'Nothing was changed.'; return }
@@ -1359,7 +1360,7 @@ function Show-UpdateSummary([string]$folder){
     $tone=$(if($ok -eq $rows.Count -and -not $look){'good'}elseif($ok){'warn'}else{'bad'})
     Set-Status $verdict $(if($tone -eq 'good'){'good'}elseif($tone -eq 'warn'){'warn'}else{'bad'})
     $text=$table+"`r`n`r`nEach result was checked by reading the installed version back. Succeeded = the new version is installed. Unchanged = winget finished but the version did not move. Refused = nothing was run."
-    Show-ResultViewer 'Updates' $text '' $verdict $tone
+    Show-FinishedResult 'Updates' $text '' $verdict $tone $null
 }
 function Get-ScriptHistoryPath { Join-Path (Get-ScriptsLogDir) 'History.csv' }
 function Get-ScriptLastRuns {
@@ -1642,6 +1643,16 @@ function Show-ActivityFriendly([string]$title,[string]$text,[string]$tone,[strin
 function Set-ActivityResult([string]$title,[string]$text,[string]$htmlPath,[string]$verdict,[string]$tone,$spec){
     $script:activityResult=$(if($spec -and @(Get-SpecValue $spec 'Actions' @()).Count){ @{Title=$title;Text=$text;Html=$htmlPath;Verdict=$verdict;Tone=$tone;Spec=$spec} }else{ $null })
     $script:activityActBtn.Visible=($null -ne $script:activityResult)
+}
+# A finished task's result is shown in ONE place (1.16.1). Activity is open and the result is only text: it is
+# already there, so no window. A result with buttons, a tick list or a saved report needs the window: then the page
+# the task was started from comes back behind it. On any other page the window opens over that page.
+function Show-FinishedResult([string]$title,[string]$text,[string]$htmlPath,[string]$verdict,[string]$tone,$spec){
+    if($tabs.SelectedTab -eq $activityTab){
+        if(-not $htmlPath -and -not ($spec -and @(Get-SpecValue $spec 'Actions' @()).Count)){ Show-ActivityFriendly $title $text $tone $verdict; return }
+        Go-ActivityOrigin
+    }
+    Show-ResultViewer $title $text $htmlPath $verdict $tone $spec
 }
 function Open-ActivityResult {
     $r=$script:activityResult; if(-not $r){ return }
@@ -2644,7 +2655,7 @@ function Start-ElevatedTask([string]$label,[string]$innerCommand,[scriptblock]$r
     try{ $proc=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-EncodedCommand',$encoded) -Verb RunAs -PassThru }
     catch{ Alert 'Windows did not grant administrator rights, so nothing was run.'; return $false }
     $script:task=[pscustomobject]@{Process=$proc;Label=$label;Output='';Error='';Folder=$dir;Elevated=$true;Completion=$null;OnSuccess=$null;Cancelled=$false;CancelWarning='';ShowResult=$true;OutFile=$out;Marker=$mk;ResultActions=$resultActions;OriginTab=(Get-TaskOrigin)}
-    Set-ActivityOrigin $script:task.OriginTab; Set-Busy $true; $script:status.Text="Running: $label (administrator)"; $tabs.SelectedTab=$activityTab; Show-ActivityText; $activity.Text="Running $label with administrator rights. The result appears here and in a results window when it finishes."
+    Set-ActivityOrigin $script:task.OriginTab; Set-Busy $true; $script:status.Text="Running: $label (administrator)"; $tabs.SelectedTab=$activityTab; Show-ActivityText; $activity.Text="Running $label with administrator rights. The result appears here when it finishes."
     $true
 }
 function Format-Preflight($pre){
@@ -3526,6 +3537,7 @@ function Start-SelectedUpdates([string[]]$ids){
     if($apps.Count){
         $lines.Add('  - The package agreements of these programs are accepted for you (that is what the commands above say).')
         $lines.Add('  - An installer may show its own window or a Windows permission prompt (UAC). Close the programs first if you can.')
+        $lines.Add('  - If an update insists on an install folder, the folder the program is in now is used.')
         $lines.Add('  - Program updates are recorded under Logs\Installations, like installs.')
     }
     $r=Show-TextDialog "Update $($rows.Count) item$(if($rows.Count -ne 1){'s'})?" ($lines -join "`r`n") "Update $($rows.Count)" ''
@@ -3757,7 +3769,7 @@ $timer.Add_Tick({
                 try{ & $t.OnSuccess $t.Folder }catch{ Alert $_.Exception.Message }
             }
             if($t.ShowResult -and $kind -ne 'Cancelled'){
-                try{ Show-ResultViewer $t.Label (ConvertTo-ViewText $message) (Get-ReportPath $message) $short $(switch($kind){'Succeeded'{'good'}'Failed'{'bad'}default{'warn'}}) $spec }catch{ Alert $_.Exception.Message }
+                try{ Show-FinishedResult $t.Label (ConvertTo-ViewText $message) (Get-ReportPath $message) $short $(switch($kind){'Succeeded'{'good'}'Failed'{'bad'}default{'warn'}}) $spec }catch{ Alert $_.Exception.Message }
             }
         }
     }catch{$script:status.Text="Activity monitor: $($_.Exception.Message)"}
@@ -3918,6 +3930,18 @@ if($env:PCC_SMOKE_RESULT){
             if($script:smokeView -notmatch 'rows=3 ' -or $script:smokeView -notmatch 'selected=A\.B\+C\.D ' -or $script:smokeView -notmatch 'all=A\.B ' -or $script:smokeView -notmatch 'emptySelectionEnabled=False' -or $script:smokeView -notmatch 'busy=\[change=False open=True\]' -or $script:smokeView -notmatch 'pinnedLocked=True' -or $script:smokeView -notmatch 'role=change' -or $script:smokeRan){ $lines.Add('ACTIONS FAIL grid or buttons') }
             $u=Get-UpgradeActionSpec $env:TEMP; $lines.Add("ACTIONS SPEC missing-file=$($null -eq $u) builders=$($script:resultActionBuilders.Count)")
         }catch{ $script:ViewerShownHook=$null; $lines.Add("ACTIONS FAIL $($_.Exception.Message)") }
+        # One place per result (1.16.1): plain text stays on Activity, a result with buttons opens one window over its page.
+        try{
+            $script:smokeWin=0; $script:ViewerShownHook={ param($dlg) $script:smokeWin++; $dlg.Close() }
+            $keepTab=$tabs.SelectedTab; $one=@{Actions=@((New-OpenAction 'Open Services' 'services'))}
+            Set-ActivityOrigin $startupTab; $tabs.SelectedTab=$activityTab
+            Show-FinishedResult 'Smoke one' 'line' '' 'Done' 'good' $null; $w1="$($script:smokeWin)/$($tabs.SelectedTab -eq $activityTab)/$($script:activityFriendly)"
+            Show-FinishedResult 'Smoke two' 'line' '' 'Done' 'good' $one; $w2="$($script:smokeWin)/$($tabs.SelectedTab -eq $startupTab)"
+            Show-FinishedResult 'Smoke three' 'line' '' 'Done' 'good' $null; $w3="$($script:smokeWin)/$($tabs.SelectedTab -eq $startupTab)"
+            $script:ViewerShownHook=$null; $tabs.SelectedTab=$keepTab
+            $lines.Add("ONERESULT OK text=$w1 buttons=$w2 otherPage=$w3")
+            if($w1 -ne '0/True/True' -or $w2 -ne '1/True' -or $w3 -ne '2/True'){ $lines.Add('ONERESULT FAIL windows') }
+        }catch{ $script:ViewerShownHook=$null; $lines.Add("ONERESULT FAIL $($_.Exception.Message)") }
         # Result actions (1.13.0): startup spec from the live list (read-only), search spec from a fake result, clean-up guards.
         try{
             $ss=Get-StartupActionSpec; $live=@((Get-StartupReport).Entries | Where-Object { -not $_.BuiltIn }).Count; $srows=@(Get-SpecValue $ss 'Rows' @())

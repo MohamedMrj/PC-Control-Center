@@ -1,6 +1,6 @@
 # PC management handbook
 
-Personal reference • Windows 11 • PC Control Center 1.16.0 • 15 December 2026
+Personal reference • Windows 11 • PC Control Center 1.16.1 • 15 December 2026
 
 Your setup is intended to make storage predictable, not to eliminate every Windows-managed file. Use this handbook whenever installing an application, creating a project, reclaiming space, or checking where files went. Keep it on C: so it is available without the external drive. This handbook ships with PC Control Center (`App\Docs\Handbook.md`) and is shown in its **Help** tab; it is updated together with the application, so the button guide always matches the installed version. Press **F1** on any dashboard tab to open the matching section.
 
@@ -211,7 +211,9 @@ Ordinary programs and tools are ticked for you. These are not:
 
 - **Project packages.** An update can change how your project behaves, so tick them when you have time to test it afterwards. Node packages stay within the range in package.json. A project with uncommitted changes in package.json or its lockfile cannot be ticked: commit first.
 - **Programs with an unknown version, or that update themselves** (Battle.net, Steam).
-- **Grey rows** cannot be updated here; the note says why. *Not allowed by this project* means a newer version exists, but package.json only accepts older ones.
+- **Grey rows** cannot be updated here; the note says why. *Not allowed by this project* means a newer version exists, but package.json only accepts older ones. *No update needed* means winget did not know the installed version, and the program file shows it is not older than the offer. Battle.net is an example: winget offers the version of its setup file.
+
+If an update insists on an install folder, the app tries once more with the folder the program is in now.
 
 When you confirm, everything is checked again first. Packages in the same project are updated with one command, programs one at a time. One failure does not stop the rest. The result lists every item with the version before and after, read back from the PC: *Succeeded*, *Unchanged*, *Failed* or *Refused* (nothing was run). If a Python update leaves packages that no longer fit together, the note names them. Afterwards the list is checked again.
 
@@ -269,11 +271,11 @@ A *Cache* entry is a downloaded copy kept by a package manager. It is not necess
 
 | Chip on the card | Meaning |
 |---|---|
-| **Safe** (green) | Only reads information. Reports open in the results window |
+| **Safe** (green) | Only reads information. The result appears when it finishes |
 | **Changes** (amber) | Changes something on your PC. A confirmation shows the description and the exact command first |
-| **Admin** (blue) | Needs administrator rights. After you confirm, Windows asks for permission (one UAC prompt) and the script runs hidden. Its output streams into **Activity** and the finished result opens in a results window; nothing appears in a terminal |
+| **Admin** (blue) | Needs administrator rights. After you confirm, Windows asks for permission (one UAC prompt) and the script runs hidden. Its output streams into **Activity** and the finished result appears there; nothing appears in a terminal |
 
-Every script runs in the background like any other task: the output appears in Activity while it runs, and **when it finishes a results window shows the full output** (with **Copy text**). Scripts that make an HTML report (battery, energy, Wi-Fi history) show the report itself inside that window; **Show text output** switches to the text. The status bar shows the result. The groups:
+Every script runs in the background like any other task: the output appears in Activity while it runs, and **the finished result replaces it there**. A result with buttons, a tick list or a saved report opens in a results window instead (with **Copy text**), over the page you started from. So does any result that finishes while you are on another page. Scripts that make an HTML report (battery, energy, Wi-Fi history) show the report itself inside that window; **Show text output** switches to the text. The status bar shows the result. The groups:
 
 | Group | Buttons |
 |---|---|
@@ -369,7 +371,7 @@ Before **Remove local copy**, close VS Code, terminals, dev servers and Unity fo
 
 ### Results and automatic tidy-up
 
-Every result (a search, package details, a health check, a Wi-Fi test, a script run, an install) opens as a **friendly page**: a coloured verdict on top, tables, cards with the facts, orange warnings, red blockers and OK / Warning / Failed chips. Details that a tool prints on indented lines under a fact stay with that fact: in *Full system information*, for example, the processors and hotfixes appear as a list and each network card with its connection name and IP addresses, all inside the same card. The same page appears on **Activity** when a run finishes; while it runs you see the live text log (the latest 220 lines). The page always uses the whole output. **Show text output** (or **Show raw text output** on the page) gives the plain text back, and **Copy text** copies it.
+Every result (a search, package details, a health check, a Wi-Fi test, a script run, an install) opens as a **friendly page**: a coloured verdict on top, tables, cards with the facts, orange warnings, red blockers and OK / Warning / Failed chips. Details that a tool prints on indented lines under a fact stay with that fact: in *Full system information*, for example, the processors and hotfixes appear as a list and each network card with its connection name and IP addresses, all inside the same card. A plain result is shown on **Activity**; one with buttons, a tick list or a report opens in a window. While a task runs you see the live text log (the latest 220 lines). The page always uses the whole output. **Show text output** (or **Show raw text output** on the page) gives the plain text back, and **Copy text** copies it.
 
 **Acting on a result.** Some results let you act on them straight away, with buttons at the bottom of the results window:
 

@@ -26,7 +26,7 @@ Save-Json $beforeApps (Join-Path $run 'BeforeApps.json'); Save-Json $beforeDrive
 Save-Json ([pscustomobject]@{Action=$Action;Id=$(if($Id){$Id}else{$Name});RequestedLocation=$Location;RequestedVersion=$Version;Started=(Get-Date).ToString('o')}) (Join-Path $run 'Request.json')
 $exitCode=$null
 $beforeVersion=$null
-if($Action -eq 'upgrade'){$beforeVersion=Get-WingetInstalledVersion $Id $winget; Write-Host ("Installed now: "+$(if($beforeVersion){$beforeVersion}else{'(not found by winget)'}))}
+if($Action -eq 'upgrade'){$beforeVersion=Get-VersionForCheck $Id $winget; Write-Host ("Installed now: "+$(if($beforeVersion){$beforeVersion}else{'(not found by winget)'}))}
 if($DashboardConfirmed){$argsList+=@('--disable-interactivity')}
 try{
     # Interactive installers remain interactive. Do not silently accept agreements.
@@ -44,6 +44,19 @@ try{
         & $winget @argsList
         $exitCode=$LASTEXITCODE
     }
+    # The same refusal for an update (1.16.1): use the folder the program is in now, never a new one.
+    if($Action -eq 'upgrade' -and $exitCode -ne 0 -and (Get-WingetExitInfo $exitCode).NeedsLocation){
+        $inst=Get-WingetInstalledInfo $Id $winget
+        $facts=$(if($inst){Get-InstalledProgramFacts $inst.Name}else{$null})
+        if($facts -and (Test-Path -LiteralPath $facts.Location -PathType Container)){
+            Assert-ExternalPath $facts.Location
+            Write-Host "This update needs the install folder. Retrying with the folder the program is in now: $($facts.Location)" -ForegroundColor Yellow
+            $argsList+=@('--location',$facts.Location)
+            Save-Json ([pscustomobject]@{Action=$Action;Id=$Id;RequestedLocation=$facts.Location;ExistingLocation=$true;Started=(Get-Date).ToString('o')}) (Join-Path $run 'Request.json')
+            & $winget @argsList
+            $exitCode=$LASTEXITCODE
+        }
+    }
 }finally{
     $afterApps=@(Get-AppSnapshot); $afterDrives=@(Get-DriveSnapshot)
     Save-Json $afterApps (Join-Path $run 'AfterApps.json'); Save-Json $afterDrives (Join-Path $run 'AfterDrives.json')
@@ -58,7 +71,7 @@ try{
 }
 if($Action -eq 'upgrade'){
     # Verify by reading the installed version back; the exit code alone never counts as success.
-    $afterVersion=$null; try{ $afterVersion=Get-WingetInstalledVersion $Id $winget }catch{ Write-Host "Could not read the version back: $($_.Exception.Message)" }
+    $afterVersion=$null; try{ $afterVersion=Get-VersionForCheck $Id $winget }catch{ Write-Host "Could not read the version back: $($_.Exception.Message)" }
     $o=Get-UpgradeOutcome $beforeVersion $afterVersion '' $exitCode
     $o | Add-Member -NotePropertyName Id -NotePropertyValue $Id -Force
     Save-Json $o (Join-Path $run 'Upgrade.json')
