@@ -1,6 +1,6 @@
 # PC management handbook
 
-Windows 10 and 11 • PC Control Center 1.19.0 • 16 December 2026
+Windows 10 and 11 • PC Control Center 1.19.1 • 16 December 2026
 
 New here? Start with **Set up on a new PC** (section 03), or open the step-by-step guide: Settings → **Open setup guide**. The sections about development (05 to 09) are only for people who write code.
 

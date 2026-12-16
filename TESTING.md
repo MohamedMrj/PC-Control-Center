@@ -16,6 +16,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Syste
 
   It then closes itself. Add `-Screenshots <folder>` to save a PNG of every page in the light and dark themes, and review them after UI changes. RichTextBox content (Help text) does not appear in these screenshots; the smoke output checks it instead.
 
+v1.19.1 result: **535 tests passed; smoke test passed** (16 December 2026). Only the license was added.
+
 v1.19.0 result: **535 tests passed; smoke test passed** (16 December 2026). New: `Tests\AppUpdate.Tests.ps1` (version comparison, odd answers, offline) and `APPVERSION` in the smoke test (the notice on Home appears and disappears). The real check against GitHub also ran.
 
 v1.18.0 result: **531 tests passed; smoke test passed, also as a fresh install** (16 December 2026). New: `Tests\Setup.Tests.ps1` builds the package and runs the real setup program in a throw-away folder with letters outside the code page: install, start, update, update while in use, refusal of a Git copy, uninstall. The real App Installer download and its signature check ran; the requirements window ran with a fake installer, both succeeding and failing. **Not run:** any other PC, Windows 10, ARM, a PC without winget (the final `Add-AppxPackage`), an administrator prompt from a standard account, SmartScreen and Smart App Control.
