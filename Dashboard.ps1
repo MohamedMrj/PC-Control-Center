@@ -143,6 +143,8 @@ function Btn($parent,[string]$text,[scriptblock]$action,[bool]$lock=$true) {
 }
 # Main action of a toolbar: accent colour.
 function Primary($b){ if($b -is [Windows.Forms.Panel]){ $b.Tag.Primary=$true; $b.Invalidate(); return $b }; Set-ButtonRole $b 'primary'; try{ Set-BtnIcon $b }catch{}; $b }
+# An explanation that is hidden when the window is too small for it and the list (see Set-PageDensity); F1 has the full text.
+function Hint-Label([string]$text,[int]$size=9){ $l=Text-Label $text $size; $l.Tag='hint'; $l }
 # ---- Tool cards: icon, plain name, one-line explanation and risk chips ----
 function Draw-Chip($g,[string]$text,[float]$x,[float]$y,[Drawing.Color]$color){
     $f=New-Object Drawing.Font('Segoe UI Semibold',8)
@@ -177,6 +179,15 @@ $script:TilePaint={ param($s,$e)
         $b=New-Object Drawing.SolidBrush $fill; $g.FillPath($b,$path); $b.Dispose()
         $pen=New-Object Drawing.Pen $(if(($tag.Hover -or $tag.Primary) -and $on){$T.Accent}else{$T.Border}); $g.DrawPath($pen,$path); $pen.Dispose(); $path.Dispose()
         $col=$(if($sc.Risk -eq 'Danger'){$T.Bad}elseif($sc.Risk -eq 'Changes'){$T.Warn}else{$T.Accent}); $compact=($h -lt 100)
+        if($h -lt 44){
+            # Slim version for small windows: one line, as wide as its text.
+            if(-not $tag.Badge -or $tag.BadgeTheme -ne "$($script:ThemeName)-slim"){ if($tag.Badge){ $tag.Badge.Dispose() }; $tag.Badge=New-BadgeBitmap $tag.Glyph $col 24; $tag.BadgeTheme="$($script:ThemeName)-slim" }
+            $g.DrawImage($tag.Badge,7,[int](($h-24)/2))
+            $mf=New-Object Drawing.StringFormat; $mf.Trimming='EllipsisCharacter'; $mf.FormatFlags='NoWrap'; $mf.LineAlignment='Center'
+            $nf=New-Object Drawing.Font('Segoe UI Semibold',9.5); $nb=New-Object Drawing.SolidBrush $(if($on){$T.Ink}else{$T.Muted})
+            $g.DrawString($sc.Name,$nf,$nb,(New-Object Drawing.RectangleF(36,1,($w-40),($h-2))),$mf); $nf.Dispose(); $nb.Dispose(); $mf.Dispose()
+            return
+        }
         if($h -lt 60){
             if(-not $tag.Badge -or $tag.BadgeTheme -ne $script:ThemeName){ if($tag.Badge){ $tag.Badge.Dispose() }; $tag.Badge=New-BadgeBitmap $tag.Glyph $col 34; $tag.BadgeTheme=$script:ThemeName }
             $g.DrawImage($tag.Badge,10,[int](($h-34)/2))
@@ -471,6 +482,10 @@ $backButton=New-Object Windows.Forms.Button; $backButton.AutoSize=$true; $backBu
 $backButton.Padding=New-Object Windows.Forms.Padding(6,0,10,0); $backButton.ImageAlign='MiddleLeft'; $backButton.TextImageRelation='ImageBeforeText'; $backButton.Visible=$false; $backButton.TabStop=$true
 Set-ButtonRole $backButton 'secondary'
 $backButton.Add_Click({ try{ Go-Back }catch{ Set-Status $_.Exception.Message 'warn' } })
+# The subtitle ends before the header buttons instead of running under them.
+$pageSub.AutoEllipsis=$true
+$script:fitSub={ try{ $pageSub.MaximumSize=New-Object Drawing.Size([Math]::Max(120,($headerActions.Left-$pageSub.Left-8)),24) }catch{} }
+$pageHeader.Add_Resize($script:fitSub); $headerActions.Add_LocationChanged($script:fitSub); $pageSub.Add_LocationChanged($script:fitSub)
 $pageHeader.Controls.Add($headerActions); $pageHeader.Controls.Add($pageTitle); $pageHeader.Controls.Add($pageSub); $pageHeader.Controls.Add($backButton)
 # The TabControl always draws a border; it is clipped by a host panel so
 # only its page area (DisplayRectangle) is visible.
@@ -528,17 +543,61 @@ function Align-Toolbar($panel){
         elseif($c -is [Windows.Forms.Label] -and $c.Name -ne 'muted' -and $c.Font.Size -ge 10 -and $c.Font.Size -lt 14){ $c.Margin=New-Object Windows.Forms.Padding(8,(12+$extra),2,4) }
     }
 }
+# ---- Small windows (1.19.2) ----
+# The list on a page must stay readable. When the buttons above it leave too little room, the page gets denser in
+# steps: 1 slim buttons, 2 explanations hidden, 3 summary charts hidden, 4 the buttons scroll. A larger window brings everything back.
+$script:layouts=@{}
+$script:densityBusy=$false
+function Set-ToolbarDensity($panel,[int]$level){
+    foreach($c in $panel.Controls){
+        if($c -is [Windows.Forms.FlowLayoutPanel]){
+            $c.Padding=$(if($level -ge 1){ New-Object Windows.Forms.Padding(8,0,8,0) }else{ New-Object Windows.Forms.Padding(8) })
+            Set-ToolbarDensity $c $level
+        }elseif($c.Name -eq 'scripttile'){
+            if(-not $c.Tag.ContainsKey('Full')){
+                $f=New-Object Drawing.Font('Segoe UI Semibold',9.5); $c.Tag.Full=$c.Size
+                $c.Tag.Slim=New-Object Drawing.Size([Math]::Max(84,([Windows.Forms.TextRenderer]::MeasureText([string]$c.Tag.Script.Name,$f).Width+48)),38); $f.Dispose()
+            }
+            $c.Size=$(if($level -ge 1){ $c.Tag.Slim }else{ $c.Tag.Full })
+            $c.Margin=New-Object Windows.Forms.Padding($(if($level -ge 1){3}else{6})); $c.Invalidate()
+        }elseif($c.Tag -is [string] -and $c.Tag -eq 'hint'){ $c.Visible=($level -lt 2)
+        }elseif($c -eq $findBox){ $c.Width=$(if($level -ge 1){ [Math]::Max(220,[Math]::Min(480,($tabs.SelectedTab.Width-600))) }else{ 480 }) }
+    }
+}
+function Set-PageDensity($tab){
+    $L=$script:layouts[$tab]
+    if(-not $L -or $script:densityBusy -or $tabs.SelectedTab -ne $tab -or $form.WindowState -eq 'Minimized' -or $tab.Height -lt 100){ return }
+    $script:densityBusy=$true
+    try{
+        # What the list should get: more than half of the page. Charts are only given up for less than 260 pixels.
+        $goal=[Math]::Min(420,[int]($tab.Height*0.55))
+        foreach($level in 0..4){
+            if($level -eq 3 -and -not $L.Below.Count){ continue }
+            if($L.Level -ne $level){
+                $tab.SuspendLayout(); $L.Bar.SuspendLayout()
+                try{ Set-ToolbarDensity $L.Bar $level; Align-Toolbar $L.Bar; foreach($b in $L.Below){ $b.Visible=($level -lt 3) }
+                    $L.Bar.AutoScroll=($level -eq 4); $L.Bar.MaximumSize=New-Object Drawing.Size(0,$(if($level -eq 4){ [int]($tab.Height*0.48) }else{ 0 })); $L.Level=$level } finally { $L.Bar.ResumeLayout($true); $tab.ResumeLayout($true) }
+            }
+            if($L.Content.Height -ge $(if($level -eq 2 -and $L.Below.Count){ [Math]::Min(260,$goal) }elseif($level -ge 2){ [Math]::Min(190,$goal) }else{ $goal })){ break }
+        }
+    } finally { $script:densityBusy=$false }
+}
+$script:densityTimer=New-Object Windows.Forms.Timer; $script:densityTimer.Interval=80
+$script:densityTimer.Add_Tick({ $script:densityTimer.Stop(); try{ Set-PageDensity $tabs.SelectedTab }catch{} })
+function Request-PageDensity { if(-not $script:densityBusy){ $script:densityTimer.Stop(); $script:densityTimer.Start() } }
 function Tab-Layout($tab,$content,$toolbar){
     Align-Toolbar $toolbar
     $toolbar.Dock='Top'
     if($content -is [Windows.Forms.DataGridView] -or $content -is [Windows.Forms.TextBox]){
         $card=New-Card; $card.Padding=New-Object Windows.Forms.Padding(2,6,2,6); $card.Margin=New-Object Windows.Forms.Padding(0)
         $content.Dock='Fill'; $card.Tag.Body.Controls.Add($content); $tab.Controls.Add($card)
+        $script:layouts[$tab]=@{Bar=$toolbar;Content=$card;Level=0;Below=(New-Object 'System.Collections.Generic.List[object]')}
+        $tab.Add_Resize({ Request-PageDensity }); $toolbar.Add_SizeChanged({ Request-PageDensity })
     } else { $content.Dock='Fill'; $tab.Controls.Add($content) }
     $tab.Controls.Add($toolbar)
 }
 # Insert a Top-docked panel directly below a page's toolbar.
-function Add-BelowToolbar($tab,$panel){ $panel.Dock='Top'; $tab.Controls.Add($panel); $tab.Controls.SetChildIndex($panel,1) }
+function Add-BelowToolbar($tab,$panel){ $panel.Dock='Top'; $tab.Controls.Add($panel); $tab.Controls.SetChildIndex($panel,1); if($script:layouts.ContainsKey($tab)){ $script:layouts[$tab].Below.Add($panel) } }
 # Entries are page names, or @{Section='Title'; Advanced=$true} headings.
 # Advanced pages (and headings) are hidden until "Show advanced pages" is on.
 $script:showAdvanced=$false; $script:advCheck=$null
@@ -587,7 +646,7 @@ function Update-Nav {
             Set-ButtonRole $p.Nav $(if($active){'navactive'}else{'nav'})
             $old=$p.Nav.Image; $p.Nav.Image=New-GlyphBitmap $p.Icon $(if($active){$script:T.SidebarAccent}else{$script:T.SidebarInk}) 18; if($old){$old.Dispose()}
         }
-        if($p.Tab -eq $cur){ $pageTitle.Text=$p.Title; $pageSub.Text=$p.Subtitle }
+        if($p.Tab -eq $cur){ $pageTitle.Text=$p.Title; $pageSub.Text=$p.Subtitle; if($p.Nav -and $p.Nav.Visible){ $navList.ScrollControlIntoView($p.Nav) } }
     }
 }
 # ---- Navigation history (1.12.0): a small back stack of visited pages --------
@@ -744,7 +803,7 @@ $homeScroll.Controls.Add($homeGrid)
 $homeTab.Controls.Add($homeScroll)
 $homeScroll.Add_Resize({ param($s,$e) $homeGrid.Width=$s.ClientSize.Width })
 # Five action tiles share the row width.
-$actionTiles.Add_Resize({ param($s,$e) $w=[Math]::Max(160,[int][Math]::Floor(($s.ClientSize.Width-5*12-6)/5)); foreach($b in $s.Controls){ $b.Width=$w } })
+$actionTiles.Add_Resize({ param($s,$e) $w=[Math]::Max(120,[int][Math]::Floor(($s.ClientSize.Width-5*12-6)/5)); foreach($b in $s.Controls){ $b.Width=$w } })
 # Storage: browse folders by size, plus the detailed views of any storage check.
 $reportsTab=Tab-New 'Storage & reports' 'Storage' 'See which folders use your disk space. Double-click a folder to look inside.' 0xEDA2 'Storage'; $reportsBar=Panel-Flow
 [void](Primary (Add-ActionCard $reportsBar 'Check storage now' { Run-Audit $true }))
@@ -1063,7 +1122,7 @@ $appRow.Controls.Add((Text-Label 'Filter'))
 $appFilter=Box-Input $appRow 220
 $appSystem=New-Object Windows.Forms.CheckBox; $appSystem.Text='Include Windows built-in apps'; $appSystem.AutoSize=$true; $appSystem.Margin=New-Object Windows.Forms.Padding(10,12,4,4); $appRow.Controls.Add($appSystem)
 $appInfo=Text-Label '' 9; $appRow.Controls.Add($appInfo)
-$softwareBar.Controls.Add((Text-Label 'Tip: type part of an app name and click Search to find its ID. Installers may ignore the install folder. Nothing is accepted silently: a window may ask you to agree or confirm.' 9))
+$softwareBar.Controls.Add((Hint-Label 'Tip: type part of an app name and click Search to find its ID. Installers may ignore the install folder. Nothing is accepted silently: a window may ask you to agree or confirm.' 9))
 $appUses=Text-Label 'Select a program to see which of your projects use it.' 9; $softwareBar.Controls.Add($appUses)
 $softwareGrid=Grid-New; Tab-Layout $softwareTab $softwareGrid $softwareBar
 $softwareGrid.Add_SelectionChanged({ try{ if($softwareGrid.SelectedRows.Count -eq 1){ $script:uninstallSource='row' }; Update-AppUses }catch{} })
@@ -1108,7 +1167,7 @@ $pkgRow2=Panel-Flow; $pkgBar.Controls.Add($pkgRow2)
 [void](Add-ActionCard $pkgRow2 'Open folder' { Open-SelectedPackageFolder } $false)
 [void](Add-ActionCard $pkgRow2 'Copy list' { Copy-PackageList } $false)
 $pkgInfo=Text-Label 'Click Scan packages to read what is installed.' 9; $pkgBar.Controls.Add($pkgInfo)
-$pkgBar.Controls.Add((Text-Label 'Project = inside a project (.venv, node_modules). Global = installed for the whole user. Tool = a uv or pipx tool. User = pip --user. Environment = a conda environment. Cache = downloaded copies kept by a package manager (not necessarily in use). Status compares only versions found on this PC; nothing is looked up online unless you click Check online. New versions are on the Updates page.' 9))
+$pkgBar.Controls.Add((Hint-Label 'Project = inside a project (.venv, node_modules). Global = installed for the whole user. Tool = a uv or pipx tool. User = pip --user. Environment = a conda environment. Cache = downloaded copies kept by a package manager (not necessarily in use). Status compares only versions found on this PC; nothing is looked up online unless you click Check online. New versions are on the Updates page.' 9))
 $pkgGrid=Grid-New; Tab-Layout $packagesTab $pkgGrid $pkgBar
 # Cleanup
 $cleanupTab=Tab-New 'Cleanup' 'Clean up' 'Free up space safely. Nothing is deleted until you confirm.' 0xEA99 'Clean up'; $cleanupBar=Panel-Flow 'TopDown'; $cleanupBar.WrapContents=$false
@@ -1116,7 +1175,7 @@ $junkRow=Panel-Flow; $cleanupBar.Controls.Add($junkRow)
 $junkRow.Controls.Add((Text-Label 'Everyday junk' 11 $true))
 [void](Primary (Add-ActionCard $junkRow 'Find junk files' { Start-JunkPreview }))
 [void](Add-ActionCard $junkRow 'Find duplicate files' { Start-DuplicateScan })
-$junkRow.Controls.Add((Text-Label 'Junk: temporary files older than 2 days and the Recycle Bin. Duplicates: identical large files in your personal folders. You always see the result first.' 9))
+$junkRow.Controls.Add((Hint-Label 'Junk: temporary files older than 2 days and the Recycle Bin. Duplicates: identical large files in your personal folders. You always see the result first.' 9))
 $cleanRow=Panel-Flow; $cleanupBar.Controls.Add($cleanRow)
 $cleanRow.Controls.Add((Text-Label 'Project folders that can be rebuilt' 11 $true))
 [void](Add-ActionCard $cleanRow 'Refresh list' { Refresh-Cleanup } $false)
@@ -1124,7 +1183,7 @@ $cleanRow.Controls.Add((Text-Label 'Project folders that can be rebuilt' 11 $tru
 $cleanDelete=Add-ActionCard $cleanRow 'Delete selected' { Cleanup-Action $true }
 [void](Add-ActionCard $cleanRow 'Open selected folder' { Open-Local (Selected-Candidate) } $false)
 [void](Add-ActionCard $cleanRow 'History' { Open-Local (Join-Path $root 'Logs\Cleanup') } $false)
-$cleanupBar.Controls.Add((Text-Label 'These are node_modules, .venv and Unity Library folders found by your latest storage check. Select one, click Preview, then Delete. Deleting is permanent: close the related programs first.' 9))
+$cleanupBar.Controls.Add((Hint-Label 'These are node_modules, .venv and Unity Library folders found by your latest storage check. Select one, click Preview, then Delete. Deleting is permanent: close the related programs first.' 9))
 $cleanupGrid=Grid-New; Tab-Layout $cleanupTab $cleanupGrid $cleanupBar
 # Summary: how much could be freed, largest candidates as bars.
 $cleanSummary=New-Object Windows.Forms.TableLayoutPanel; $cleanSummary.Height=210; $cleanSummary.ColumnCount=2; $cleanSummary.Margin=New-Object Windows.Forms.Padding(0)
@@ -1146,7 +1205,7 @@ $configRow=Panel-Flow; $configBar.Controls.Add($configRow)
 $configRow2=Panel-Flow; $configBar.Controls.Add($configRow2)
 [void](Add-ActionCard $configRow2 'Open active SSD projects' { Open-Local (Get-PccSettings).ActiveProjectRoots[0] } $false)
 [void](Add-ActionCard $configRow2 'WSL status' { Start-Task 'WSL status' '& wsl.exe --version; & wsl.exe --status; & wsl.exe --list --all --verbose' $null '' $false $true })
-$configBar.Controls.Add((Text-Label 'Expected vs persistent user environment variables. Restore configured paths only when needed. It backs up values and does not migrate files.' 9))
+$configBar.Controls.Add((Hint-Label 'Expected vs persistent user environment variables. Restore configured paths only when needed. It backs up values and does not migrate files.' 9))
 $configGrid=Grid-New; Tab-Layout $configTab $configGrid $configBar
 # Projects and tool inventory
 $projectsTab=Tab-New 'Projects' 'Projects' 'Your code projects: size and Git status. Move old ones to the external drive to free space.' 0xE8B7 'Projects'; $projectsBar=Panel-Flow 'TopDown'; $projectsBar.WrapContents=$false
@@ -1199,7 +1258,7 @@ $devToolsRow=Panel-Flow; $devToolsRow.Name='devrow'; $devToolsBar.Controls.Add($
 [void](Add-ActionCard $devToolsRow 'npm global packages' { Start-Task 'npm global packages' '& npm.cmd list -g --depth=0; if($LASTEXITCODE -ne 0){throw "npm failed: $LASTEXITCODE"}' $null '' $false $true })
 [void](Add-ActionCard $devToolsRow 'npm locations' { Start-Task 'npm locations' '& npm.cmd config get cache; if($LASTEXITCODE -ne 0){throw "npm failed: $LASTEXITCODE"}; & npm.cmd root -g; if($LASTEXITCODE -ne 0){throw "npm failed: $LASTEXITCODE"}' $null '' $false $true })
 [void](Add-ActionCard $devToolsRow 'VS Code extensions' { Start-Task 'VS Code extensions' '& code.cmd --list-extensions --show-versions; if($LASTEXITCODE -ne 0){throw "code failed: $LASTEXITCODE"}' $null '' $false $true })
-$devToolsBar.Controls.Add((Text-Label 'Tool paths come from this dashboard process. Restart after installs or user environment changes.' 9))
+$devToolsBar.Controls.Add((Hint-Label 'Tool paths come from this dashboard process. Restart after installs or user environment changes.' 9))
 $devToolsGrid=Grid-New; Tab-Layout $devToolsTab $devToolsGrid $devToolsBar
 # System utilities
 $systemTab=Tab-New 'System' 'System' 'Windows settings, maintenance and optimization' 0xE7F4 'System'; $systemBar=Panel-Flow 'TopDown'; $systemBar.WrapContents=$false
@@ -1442,7 +1501,7 @@ $scriptsLegend.Add_Paint({ param($s,$e)
     }catch{}
 })
 $scriptsBar.Controls.Add($scriptsLegend)
-$scriptsBar.Controls.Add((Text-Label 'New here? Try "Optimization advisor", "Disk health and wear" or "Errors from the last 7 days". They only read information and tell you what is worth doing.' 10))
+$scriptsBar.Controls.Add((Text-Label 'New here? Try "Optimization advisor", "Disk health and wear" or "Errors from the last 7 days". They only read information.' 9))
 $scriptsBody=Panel-Flow 'TopDown'; $scriptsBody.AutoSize=$false; $scriptsBody.WrapContents=$false; $scriptsBody.AutoScroll=$true
 $script:scriptGroups=New-Object 'System.Collections.Generic.List[object]'
 foreach($g in @('Repair','Everyday fixes','Optimize','Health reports','Inventory','Network')){
@@ -1648,7 +1707,7 @@ $helpCmds=New-Object PCC.UiCombo; $helpCmds.DropDownStyle='DropDownList'; $helpC
 [void](Btn $helpCmdBar 'Open handbook file' { Open-Local (Get-HandbookPath) } $false)
 $helpSplit.Panel2.Controls.Add($helpView); $helpSplit.Panel2.Controls.Add($helpCmdBar)
 $helpTab.Controls.Add($helpSplit)
-$helpTab.Controls.Add((New-Object Windows.Forms.Label -Property @{Text='Press F1 on any tab for the matching handbook section. Commands are copied, never run automatically: read them before pasting into a terminal.';Dock='Top';Height=26;Padding=(New-Object Windows.Forms.Padding(8,6,8,0))}))
+$helpTab.Controls.Add((New-Object Windows.Forms.Label -Property @{Text='Press F1 on any tab for the matching handbook section. Commands are copied, never run: read them before you use them.';Dock='Top';Height=26;Padding=(New-Object Windows.Forms.Padding(8,6,8,0))}))
 # Activity
 $activityTab=Tab-New 'Activity' 'Activity' 'Live output of the current or last operation' 0xE9D9 'Activity'; $activityBar=Panel-Flow
 $cancelButton=Btn $activityBar 'Cancel operation' { Cancel-Task } $false
@@ -1786,6 +1845,8 @@ $aboutButtons=Panel-Flow; $aboutButtons.Dock='Top'; $aboutButtons.Padding=New-Ob
 [void](Add-ActionCard $aboutButtons 'Check for a new version' { Start-UpdateCheckNow } $false)
 [void](Add-ActionCard $aboutButtons 'Open download page' { Open-AppDownload } $false)
 $aboutCard.Tag.Body.Controls.Add($aboutButtons); $aboutCard.Tag.Body.Controls.Add($script:appVerInfo)
+# Cards are 820 wide, or as wide as a small window allows.
+$settingsFlow.Add_Resize({ param($s,$e) $w=[Math]::Max(500,[Math]::Min(820,($s.Width-30))); foreach($c in $s.Controls){ if($c.Name -eq 'card' -and $c.Width -ne $w){ $c.Width=$w } } })
 $settingsTab.Controls.Add($settingsFlow)
 # Keep the newest 10 storage checks, the first (baseline) and any you named; remove the rest after confirmation.
 # Automatic retention: only the newest 10 of each kind of log or report are kept (Engine\Retention.ps1).
@@ -4064,6 +4125,7 @@ $prbGrid.Add_KeyDown({ param($s,$e) try{
 }catch{ Alert $_.Exception.Message } })
 $prbGrid.Add_SelectionChanged({ try{ if(-not $script:prbFilling){ Show-ProblemWhy } }catch{} })
 $prbShow.Add_SelectedIndexChanged({ try{ Show-Problems }catch{ Set-Status $_.Exception.Message 'warn' } })
+$tabs.Add_SelectedIndexChanged({ try{ Set-PageDensity $tabs.SelectedTab }catch{} })
 $tabs.Add_SelectedIndexChanged({ try{ if($tabs.SelectedTab -eq $problemsTab){ Show-ProblemInfo } }catch{} })
 $updPoll=New-Object Windows.Forms.Timer; $updPoll.Interval=1500
 $updPoll.Add_Tick({ try{ Step-UpdateCheck }catch{ $script:updError=$_.Exception.Message; try{ Show-UpdateInfo }catch{} }; try{ Step-ProblemCheck }catch{ $script:prbError=$_.Exception.Message; try{ Show-ProblemInfo }catch{} } })
@@ -4235,6 +4297,19 @@ if($env:PCC_SMOKE_RESULT){
             $dt=$ch.C.Tag.Data; $cnt=if($null -eq $dt){'null'}elseif($dt -is [hashtable] -and $dt.ContainsKey('Items')){@($dt.Items).Count}elseif($dt -is [hashtable] -and $dt.ContainsKey('Series')){@($dt.Series).Count}else{@($dt).Count}
             $lines.Add("CHART $($ch.N) items=$cnt")
         }
+        # Every page with a list, at common window sizes (1.19.2): the list must keep enough room, and a larger window restores the page.
+        try{
+            $full=$form.Size; $formMin=$form.MinimumSize; $form.MinimumSize=New-Object Drawing.Size(0,0)
+            foreach($sz in @(@(1440,920,300),@(1366,728,230),@(1280,720,230),@(1280,672,200),@(1120,720,230),@(1093,574,170),@(1440,920,300))){
+                $form.Size=New-Object Drawing.Size($sz[0],$sz[1]); $res=@(); $low=@()
+                foreach($t in @($tabs.TabPages)){
+                    $tabs.SelectedTab=$t; [Windows.Forms.Application]::DoEvents(); Set-PageDensity $t; [Windows.Forms.Application]::DoEvents()
+                    $L=$script:layouts[$t]; if($L){ $res+="$($t.Text)=$($L.Content.Height)/$($L.Level)"; if($L.Content.Height -lt $sz[2]){ $low+=$t.Text } }
+                    if($env:PCC_SMOKE_SHOTS -and $sz[0] -in 1280,1093){ $bmp=New-Object Drawing.Bitmap $form.Width,$form.Height; $form.DrawToBitmap($bmp,(New-Object Drawing.Rectangle(0,0,$form.Width,$form.Height))); $bmp.Save((Join-Path $env:PCC_SMOKE_SHOTS "Small$($sz[1])-$($t.Text -replace '[^A-Za-z]','').png"),[Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose() }
+                }
+                $lines.Add("LAYOUT $(if($low.Count){'FAIL '+($low -join ',')}else{'OK'}) $($sz[0])x$($sz[1]) list height/level: $($res -join ' ')")
+            }
+        }catch{ $lines.Add("LAYOUT FAIL $($_.Exception.Message)") } finally { $form.MinimumSize=$formMin; $form.Size=$full }
         # Screenshots of every page in both themes (Tests\Smoke-Dashboard.ps1 -Screenshots).
         if($env:PCC_SMOKE_SHOTS){
             foreach($theme in @('Light','Dark')){

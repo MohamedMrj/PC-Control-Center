@@ -16,7 +16,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Syste
 
   It then closes itself. Add `-Screenshots <folder>` to save a PNG of every page in the light and dark themes, and review them after UI changes. RichTextBox content (Help text) does not appear in these screenshots; the smoke output checks it instead.
 
-v1.19.1 result: **535 tests passed; smoke test passed** (16 December 2026). Only the license was added.
+v1.19.2 result: **535 tests passed; smoke test passed** (17 December 2026). The smoke test now also opens every page at six window sizes, from 1440x920 down to 1093x574 (Full HD at 175% scaling), and fails if a list gets too little room (`LAYOUT` lines).
 
 v1.19.0 result: **535 tests passed; smoke test passed** (16 December 2026). New: `Tests\AppUpdate.Tests.ps1` (version comparison, odd answers, offline) and `APPVERSION` in the smoke test (the notice on Home appears and disappears). The real check against GitHub also ran.
 

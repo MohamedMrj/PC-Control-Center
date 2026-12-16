@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.19.2 - 17 December 2026 (readable lists on small screens)
+
+- **Lists keep their room on small windows and laptops with enlarged text.** On Apps, Packages and the other pages with a list, the buttons could take nearly the whole page and leave one row visible. Now the buttons become slim when space is short, then explanation texts and charts are hidden, and on very small windows the buttons scroll. A larger window brings everything back.
+- **Also fixed on small windows:** cards cut off in Settings, the missing fifth button on Home, page descriptions running under the Help button, and the sidebar not scrolling to the selected page.
+
 ## 1.19.1 - 16 December 2026 (license)
 
 - **License: PolyForm Strict 1.0.0** (`LICENSE`), also included in the setup file and the portable zip. Free for noncommercial use; no selling, changing or passing on copies. It replaces the MIT license that was in the repository for a short time on 16 December 2026 and was never part of a release file.

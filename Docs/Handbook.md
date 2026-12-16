@@ -1,6 +1,6 @@
 # PC management handbook
 
-Windows 10 and 11 • PC Control Center 1.19.1 • 16 December 2026
+Windows 10 and 11 • PC Control Center 1.19.2 • 17 December 2026
 
 New here? Start with **Set up on a new PC** (section 03), or open the step-by-step guide: Settings → **Open setup guide**. The sections about development (05 to 09) are only for people who write code.
 
@@ -107,6 +107,8 @@ The **sidebar** on the left opens each page. It shows the everyday pages by defa
 The **status bar** at the bottom shows what is happening. While an operation runs, it shows a moving progress bar, the latest step (for example *Copied 500 of 2000 files*), **Show details** (opens Activity) and **Cancel**. When it finishes, it shows *Done* (green), *Failed* (red) or *Cancelled*. If something fails while you are on another page, a message asks whether to show the details: failures are never silent.
 
 **Back.** When you move from one page to another, a **← Back to <page>** button appears next to the page title. It returns you to the page you came from, exactly as you left it (scroll position, filter text and the selected row stay). Press it again to go further back. **Alt+Left** and the back button on your mouse do the same. Back skips pages that are hidden because advanced pages are off. When a tool switches you to Activity, Activity offers **Back to <the page you started it from>**.
+
+**Small windows and laptop screens.** Lists always keep room to read. When the window is small, or Windows enlarges everything (for example 150% scaling), the buttons above a list become slim, then the explanation texts and the charts on that page are hidden, and on very small windows the buttons scroll. Make the window larger to bring everything back.
 
 Buttons in the accent colour are the main action of a page. Red buttons delete something and always ask first.
 
