@@ -16,6 +16,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Syste
 
   It then closes itself. Add `-Screenshots <folder>` to save a PNG of every page in the light and dark themes, and review them after UI changes. RichTextBox content (Help text) does not appear in these screenshots; the smoke output checks it instead.
 
+v1.16.2 result: **480 tests passed; smoke test passed** (16 December 2026). The smoke test now writes two results to a new Activity page and reads the text back (`FIRSTRESULT`); it failed before the fix and passes after it. **Not run:** a real update with 1.16.2.
+
 v1.16.1 result: **480 tests passed; smoke test passed** (15 December 2026). New: `Tests\UnknownVersion.Tests.ps1` (version from the program file, untrusted files ignored, retry with the current folder against a fake winget and a temporary uninstall entry). Real machine (read-only): Battle.net is listed as 2.54.1.18107 and can no longer be ticked. The owner ran real updates from the Updates page and turned Tailscale off on the Startup page; both worked. **Not run:** a real update that needs the install folder.
 
 v1.16.0 result: **473 tests passed; smoke test passed** (15 December 2026). New: `Tests\StartupSystem.Tests.ps1` (protection rules, off and on with a fake service, delayed start, refusals, Store apps, policy entries, failed sources, no stop or delete code). Real machine (read-only): 118 entries in about 1 s, 21 of them shown, including RemoteMouseService. **Not run:** turning a real service off and on with the administrator prompt.

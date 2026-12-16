@@ -2498,11 +2498,20 @@ function Get-ResultPalette {
     @{Bg=(ConvertTo-HtmlColor $T.Bg);Surface=(ConvertTo-HtmlColor $T.Surface);Ink=(ConvertTo-HtmlColor $T.Ink);Muted=(ConvertTo-HtmlColor $T.Muted);Border=(ConvertTo-HtmlColor $T.Border);Accent=(ConvertTo-HtmlColor $T.Accent);Good=(ConvertTo-HtmlColor $T.Good);Warn=(ConvertTo-HtmlColor $T.Warn);Bad=(ConvertTo-HtmlColor $T.Bad)}
 }
 function Get-ResultHtml([string]$title,[string]$text,[string]$tone='',[string]$verdict=''){ ConvertTo-ResultHtml $title $text $tone $verdict (Get-ResultPalette) }
-function Set-BrowserHtml($web,[string]$html){ $web.DocumentText=$html }
+# A new WebBrowser that gets a second DocumentText before the first has loaded stays blank (1.16.2). So a write
+# during loading waits, and DocumentCompleted (New-ResultBrowser) shows the newest one.
+function Set-BrowserHtml($web,[string]$html){
+    $st=$web.Tag
+    if($st.Loading){ $st.Next=$html; return }
+    $st.Loading=$true; $st.Next=$null
+    try{ $web.DocumentText=$html }catch{ $st.Loading=$false; throw }
+}
 function New-ResultBrowser([string]$title,[string]$text,[string]$tone='',[string]$verdict=''){
     $web=New-Object Windows.Forms.WebBrowser; $web.Dock='Fill'; $web.ScriptErrorsSuppressed=$true; $web.AllowWebBrowserDrop=$false; $web.IsWebBrowserContextMenuEnabled=$false; $web.WebBrowserShortcutsEnabled=$true
     # Links in a result never navigate away from it.
     $web.Add_Navigating({ param($s,$e) if($e.Url.AbsoluteUri -notmatch '^about:'){ $e.Cancel=$true } })
+    $web.Tag=@{Loading=$false;Next=$null}
+    $web.Add_DocumentCompleted({ param($s,$e) $st=$s.Tag; $st.Loading=$false; if($null -ne $st.Next){ Set-BrowserHtml $s $st.Next } })
     Set-BrowserHtml $web (Get-ResultHtml $title $text $tone $verdict)
     $web
 }
@@ -3942,6 +3951,17 @@ if($env:PCC_SMOKE_RESULT){
             $lines.Add("ONERESULT OK text=$w1 buttons=$w2 otherPage=$w3")
             if($w1 -ne '0/True/True' -or $w2 -ne '1/True' -or $w3 -ne '2/True'){ $lines.Add('ONERESULT FAIL windows') }
         }catch{ $script:ViewerShownHook=$null; $lines.Add("ONERESULT FAIL $($_.Exception.Message)") }
+        # The first result after a start (1.16.2): the page is created and written twice in a row, and must not stay blank.
+        try{
+            $keepTab=$tabs.SelectedTab; $tabs.SelectedTab=$activityTab
+            if($script:activityWeb){ $script:activityWeb.Dispose(); $script:activityWeb=$null }
+            Show-ActivityFriendly 'Smoke first' 'line' 'good' 'Done'
+            Show-FinishedResult 'Smoke second' 'line' '' 'Done' 'good' $null
+            $sw=[Diagnostics.Stopwatch]::StartNew(); $body=''
+            while($sw.ElapsedMilliseconds -lt 5000 -and $body -notmatch 'Smoke second'){ [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20; try{ $body=[string]$script:activityWeb.Document.Body.InnerText }catch{ $body='' } }
+            $tabs.SelectedTab=$keepTab
+            $lines.Add($(if($body -match 'Smoke second'){ 'FIRSTRESULT OK' }else{ "FIRSTRESULT FAIL the page shows: [$body]" }))
+        }catch{ $lines.Add("FIRSTRESULT FAIL $($_.Exception.Message)") }
         # Result actions (1.13.0): startup spec from the live list (read-only), search spec from a fake result, clean-up guards.
         try{
             $ss=Get-StartupActionSpec; $live=@((Get-StartupReport).Entries | Where-Object { -not $_.BuiltIn }).Count; $srows=@(Get-SpecValue $ss 'Rows' @())

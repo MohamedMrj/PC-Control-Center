@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.16.2 - 16 December 2026 (blank Activity page)
+
+- **Fixed: Activity stayed white after an update.** The first result after starting the app was written to the page twice in a row, and the second write arrived before the page had loaded, which left it blank. A write during loading now waits its turn. The operation itself was not affected.
+- **Tests:** the smoke test now repeats this sequence and checks that the result text is really on the page.
+
 ## 1.16.1 - 15 December 2026 (false Battle.net update, and results shown once)
 
 - **Fixed: an update that was not one.** Battle.net was listed with the update 2.0.0.4232, but that is the version of its setup file; the installed program was 2.54.1. When winget does not know the installed version, the app now reads it from the program file. If that is not older than the offer, the row is greyed out with the reason.
