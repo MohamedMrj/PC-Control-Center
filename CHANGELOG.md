@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.1 - 16 December 2026 (error window after a fix)
+
+- **Fixed: "DataGridView Default Error Dialog" after solving a problem.** The fix itself had worked. The list was filled again, and a tick box was replaced while it was in use. Rows without a tick box now keep the real one and only draw it empty.
+- **A drawing error in any main list** now goes to the status bar instead of a .NET error window.
+- **Tests:** the smoke test repeats this situation (`PROBLEMFOCUS`).
+
 ## 1.17.0 - 16 December 2026 (Fix problems: find and solve with a button)
 
 - **New page: Fix problems** (sidebar, under Overview). It looks for 174 common problems: programs that are not found (PATH), developer settings, disk space and drives, a slow start, Windows services, crashes, security, updates, network, devices and printers, and the desktop. Only what is really wrong on this PC is listed.

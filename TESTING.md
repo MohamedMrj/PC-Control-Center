@@ -16,6 +16,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Syste
 
   It then closes itself. Add `-Screenshots <folder>` to save a PNG of every page in the light and dark themes, and review them after UI changes. RichTextBox content (Help text) does not appear in these screenshots; the smoke output checks it instead.
 
+v1.17.1 result: **507 tests passed; smoke test passed** (16 December 2026). New in the smoke test: `PROBLEMFOCUS` (the list is filled again with the focus in it and an Open row first); it failed before the fix and passes after it. The owner ran the first real fix (a dead PATH folder): *Fixed*, with an undo record. **Not run:** the administrator prompt of this page.
+
 v1.17.0 result: **507 tests passed; smoke test passed** (16 December 2026). New: `Tests\Problems.Tests.ps1` (the catalog is complete and unique, PATH cleaning keeps everything that is not dead, undo and its refusal, refused ids and rights, services with fakes, dead shortcuts, cache folders, hidden problems). The worker `Fix-Problems.ps1` also ran end to end, with a fix and its undo, against a throw-away registry key. Real machine (read-only): 174 checks in about 10 s, 10 problems found, none that could not be checked. **Not run:** any fix on the real settings of this PC, the administrator prompt of this page, and the repairs that call a Windows tool (printer queue, network reset, Store, disk check).
 
 v1.16.2 result: **480 tests passed; smoke test passed** (16 December 2026). The smoke test now writes two results to a new Activity page and reads the text back (`FIRSTRESULT`); it failed before the fix and passes after it. **Not run:** a real update with 1.16.2.

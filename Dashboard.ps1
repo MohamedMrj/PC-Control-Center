@@ -354,6 +354,7 @@ function Box-Input($parent,[int]$width,[string]$text='') {
     $b=New-Object PCC.UiTextBox; $b.Width=$width; $b.Text=$text
     $b.Margin=New-Object Windows.Forms.Padding(5,9,5,4); $parent.Controls.Add($b); $b
 }
+$script:gridErrors=0
 function Grid-New {
     $g=New-Object Windows.Forms.DataGridView
     $g.Dock='Fill'; $g.ReadOnly=$true; $g.AllowUserToAddRows=$false; $g.AllowUserToDeleteRows=$false
@@ -365,6 +366,8 @@ function Grid-New {
     # a numeric Tag behind a friendly label such as "1.2 GB").
     $g.Add_SortCompare({ param($sender,$e) Compare-GridCells $sender $e })
     $g.Add_CellPainting({ param($sender,$e) try{ Paint-GridHeader $sender $e; Paint-ShareCell $sender $e }catch{} })
+    # A drawing error goes to the status bar, never to the .NET error window (1.17.1).
+    $g.Add_DataError({ param($s,$e) $e.ThrowException=$false; $script:gridErrors++; try{ Set-Status "The list could not be drawn completely: $($e.Exception.Message)" 'warn' }catch{} })
     Add-GridHover $g
     $g
 }
@@ -3617,7 +3620,7 @@ function Show-Problems {
                 $on=$can -and $(if($script:prbTicks.ContainsKey($key)){ [bool]$script:prbTicks[$key] }else{ [bool]$r.Tick })
                 $i=$prbGrid.Rows.Add(@($on,$script:prbLevel[[string]$r.Level],[string]$r.Title,[string]$r.Detail,[string]$r.Action,$(if($r.Mode -ne 'open'){'Fix'}elseif([string]$r.Open -like 'install:*'){'Install...'}elseif($r.Open -eq 'restart'){'Restart...'}else{'Open'})))
                 $row=$prbGrid.Rows[$i]; $row.Tag=$key
-                if($can){ $row.Cells['Pick'].ReadOnly=$false }else{ $row.Cells['Pick']=New-Object Windows.Forms.DataGridViewTextBoxCell; $row.Cells['Pick'].Value=''; $row.Cells['Pick'].ReadOnly=$true }
+                $row.Cells['Pick'].ReadOnly=-not $can   # drawn empty by Paint-ProblemButton; never replace the cell: it can be the one in use
                 $row.Cells['Level'].Style.ForeColor=$(switch([string]$r.Level){'bad'{$script:T.Bad}'warn'{$script:T.Warn}default{$script:T.Accent}})
             }
         }
@@ -3748,7 +3751,10 @@ function Start-FixUndo([string[]]$ids){
 }
 # The button in each row.
 function Paint-ProblemButton($grid,$e){
-    if($e.RowIndex -lt 0 -or $e.ColumnIndex -lt 0 -or $grid.Columns[$e.ColumnIndex].Name -ne 'Do'){ return }
+    if($e.RowIndex -lt 0 -or $e.ColumnIndex -lt 0){ return }
+    $col=$grid.Columns[$e.ColumnIndex].Name
+    if($col -eq 'Pick' -and $grid.Rows[$e.RowIndex].Cells['Pick'].ReadOnly){ $e.Paint($e.CellBounds,[Windows.Forms.DataGridViewPaintParts]'Background, SelectionBackground, Border'); $e.Handled=$true; return }
+    if($col -ne 'Do'){ return }
     $e.PaintBackground($e.CellBounds,$true); $T=$script:T; $fix=([string]$e.Value -eq 'Fix'); $g=$e.Graphics; $g.SmoothingMode='AntiAlias'; $g.TextRenderingHint='ClearTypeGridFit'
     $r=New-Object Drawing.RectangleF(($e.CellBounds.X+8),($e.CellBounds.Y+5),($e.CellBounds.Width-18),($e.CellBounds.Height-11))
     $p=New-RoundedPath $r 6; $b=New-Object Drawing.SolidBrush $(if($fix){$T.Accent}else{$T.Surface2}); $g.FillPath($b,$p); $b.Dispose()
@@ -4102,6 +4108,9 @@ if($env:PCC_SMOKE_RESULT){
             $p1=(@(Get-TickedProblemKeys) -join '+'); $prbGrid.Rows[1].Cells['Pick'].Value=$true; $p2=(@(Get-TickedProblemKeys) -join '+'); $p3=$prbFixBtn.Tag.Script.Name; $p4=(Get-PageRecord $problemsTab).Nav.Text.Trim()
             $p5=(@($prbGrid.Rows | ForEach-Object { [string]$_.Cells['Do'].Value }) -join '/'); $p6=[bool]$prbGrid.Rows[2].Cells['Pick'].ReadOnly; Refresh-Home; $p7=@($script:attentionItems | Where-Object { $_.Action -eq 'Fix' }).Count
             $script:prbHidden=@('a|'); Show-Problems; $p8=$prbGrid.Rows.Count; $prbShow.SelectedIndex=1; $p9=$prbGrid.Rows.Count; $prbShow.SelectedIndex=2; $p10=$prbGrid.Rows.Count; $prbShow.SelectedIndex=0
+            # After a fix (1.17.1): the focus is in the list and the first row left has no tick box.
+            $script:prbHidden=@(); Show-Problems; [void]$prbGrid.Focus(); $script:gridErrors=0; $script:prbHidden=@('a|','b|x|y'); Show-Problems; [Windows.Forms.Application]::DoEvents(); Show-Problems; [Windows.Forms.Application]::DoEvents()
+            $lines.Add("PROBLEMFOCUS $(if($script:gridErrors -eq 0 -and $prbGrid.ContainsFocus){'OK'}else{'FAIL'}) errors=$($script:gridErrors) focus=$($prbGrid.ContainsFocus)")
             . "$engine\ProblemCatalog.ps1"; $cat=@(Get-ProblemCatalog); $badOpen=@($cat | Where-Object { $_.Mode -eq 'open' -and -not (Test-ProblemOpenKey $_.Open) } | ForEach-Object { "$($_.Id)=$($_.Open)" })
             $pe=''; try{ Open-ProblemPage 'install:Evil.App' }catch{ $pe=$_.Exception.Message }
             $script:prbCache=$keepC; $script:prbHidden=$keepH; $script:prbTicks=@{}; Show-Problems; Refresh-Home
