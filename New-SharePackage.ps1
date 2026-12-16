@@ -17,7 +17,7 @@ $stage = Join-Path ([IO.Path]::GetTempPath()) ('pcc-share-' + [guid]::NewGuid().
 $app = Join-Path $stage 'PC-Control-Center'
 New-Item -ItemType Directory -Path $app -Force | Out-Null
 try {
-    $files = @('Dashboard.ps1', 'Launch Dashboard.cmd', 'SAFETY.md', 'Launcher\app.ico', 'Docs\Handbook.md', 'Docs\AI-Instructions.md', 'Docs\Setup-Guide.html', 'Engine\ShellLink.cs')
+    $files = @('Dashboard.ps1', 'Launch Dashboard.cmd', 'LICENSE', 'SAFETY.md', 'Launcher\app.ico', 'Docs\Handbook.md', 'Docs\AI-Instructions.md', 'Docs\Setup-Guide.html', 'Engine\ShellLink.cs')
     $files += @(Get-ChildItem -LiteralPath (Join-Path $root 'Engine') -Filter '*.ps1' -File | ForEach-Object { 'Engine\' + $_.Name })
     $files += @(Get-ChildItem -LiteralPath (Join-Path $root 'Profiles') -Filter '*.json' -File | ForEach-Object { 'Profiles\' + $_.Name })
     $build = Join-Path $root 'Launcher\Build-Launcher.ps1'
@@ -36,7 +36,8 @@ try {
         if ($x) { $private += @([string]$x.VolumeGuid, [string]$x.SerialNumber, [string]$x.Label) }
     }
     $private = @($private | Where-Object { $_ -and $_.Length -ge 4 } | Sort-Object -Unique)
-    $found = @(foreach ($f in @(Get-ChildItem -LiteralPath $app -Recurse -File)) {
+    # LICENSE names the author on purpose.
+    $found = @(foreach ($f in @(Get-ChildItem -LiteralPath $app -Recurse -File | Where-Object { $_.Name -ne 'LICENSE' })) {
         $bytes = [IO.File]::ReadAllBytes($f.FullName)
         $texts = if ($f.Extension -eq '.exe') { [Text.Encoding]::ASCII.GetString($bytes), [Text.Encoding]::Unicode.GetString($bytes) } else { , [Text.Encoding]::UTF8.GetString($bytes) }
         foreach ($p in $private) { if (@($texts | Where-Object { $_ -match ('(?i)(?<![A-Za-z0-9])' + [regex]::Escape($p) + '(?![A-Za-z0-9])') }).Count) { "$($f.Name) contains '$p'" } }

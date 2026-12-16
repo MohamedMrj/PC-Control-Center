@@ -64,6 +64,10 @@ Publish the three files as a GitHub release with the tag `v<version>` (for examp
 
 The files are not signed, so Windows SmartScreen warns on first use and Smart App Control blocks them where it is on. A code-signing certificate is the only real fix.
 
+## License
+
+[MIT](LICENSE). Anyone may use, change and share the code if they keep the copyright notice. It comes without warranty.
+
 ## Documentation
 
 [ARCHITECTURE.md](ARCHITECTURE.md) · [SAFETY.md](SAFETY.md) · [TESTING.md](TESTING.md) · [ROADMAP.md](ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md)

@@ -128,7 +128,7 @@ Describe 'Package and installer' {
             Add-Type -Path (Join-Path $engine 'ShellLink.cs'); [PCC.ShellLink]::Target("$links\PC Control Center.lnk") | Should Be "$root\App\PC Control Center.exe"
         }
         It 'contains no developer files' {
-            @(Get-ChildItem -LiteralPath "$root\App" -Force | ForEach-Object { $_.Name } | Sort-Object) -join ',' | Should Be 'Dashboard.ps1,Docs,Engine,Launch Dashboard.cmd,Launcher,PC Control Center.exe,Profiles,SAFETY.md'
+            @(Get-ChildItem -LiteralPath "$root\App" -Force | ForEach-Object { $_.Name } | Sort-Object) -join ',' | Should Be 'Dashboard.ps1,Docs,Engine,Launch Dashboard.cmd,Launcher,LICENSE,PC Control Center.exe,Profiles,SAFETY.md'
         }
         It 'starts after installation and passes the interface test' {
             $res = Join-Path $TestDrive 'smoke.txt'; $env:PCC_SMOKE_RESULT = $res

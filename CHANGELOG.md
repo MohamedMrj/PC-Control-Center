@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **MIT license** (`LICENSE`), also included in the setup file and the portable zip.
+
 ## 1.19.0 - 16 December 2026 (tells you when the app has a new version)
 
 - **New version of PC Control Center itself.** The automatic update check now also looks at the newest release on GitHub. If it is newer, Home says so; **Get it** explains the three steps and opens the download page. Nothing is downloaded or installed by itself.
