@@ -66,7 +66,9 @@ The files are not signed, so Windows SmartScreen warns on first use and Smart Ap
 
 ## License
 
-[MIT](LICENSE). Anyone may use, change and share the code if they keep the copyright notice. It comes without warranty.
+[PolyForm Strict 1.0.0](LICENSE). You may use the app for free for personal and other noncommercial purposes. You may not sell it, change it or pass on copies; share the [download page](https://github.com/MohamedMrj/PC-Control-Center/releases/latest) instead. It comes without warranty. This short summary does not replace the license text.
+
+The source code is public so that you can see what the app does, but this is not an open source license.
 
 ## Documentation
 

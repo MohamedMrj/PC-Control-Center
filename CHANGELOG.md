@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **MIT license** (`LICENSE`), also included in the setup file and the portable zip.
+- **License: PolyForm Strict 1.0.0** (`LICENSE`), also included in the setup file and the portable zip. Free for noncommercial use; no selling, changing or passing on copies. It replaces the MIT license that was in the repository for a short time on 16 December 2026 and was never part of a release file.
 
 ## 1.19.0 - 16 December 2026 (tells you when the app has a new version)
 
