@@ -2,7 +2,7 @@
 
 Storage, software and project management for Windows 10 (1809 or newer) and Windows 11. It has a native Windows Forms dashboard over PowerShell 5.1 engines. There is no service, no web server, no Node/Python dependency and no database.
 
-**Version:** 1.18.0. **New users:** [Docs/Setup-Guide.html](Docs/Setup-Guide.html). **User guide:** [Docs/Handbook.md](Docs/Handbook.md), also in the app's **Help** tab (F1).
+**Version:** 1.19.0. **New users:** [Docs/Setup-Guide.html](Docs/Setup-Guide.html). **User guide:** [Docs/Handbook.md](Docs/Handbook.md), also in the app's **Help** tab (F1).
 
 ## Run
 On the first start, a short setup window asks a few questions (all optional, all changeable in Settings). It appears only on a fresh install.
@@ -59,6 +59,8 @@ Run `powershell -ExecutionPolicy Bypass -File New-SharePackage.ps1`. It creates 
 - `Setup-Guide.html`: send it along.
 
 None of your logs, archive records, settings or history is included, and the build stops if it finds your user name, computer name or registered drive. To offer your own configuration profile to everyone, save it in Settings and put the file in `Profiles\` before building.
+
+Publish the three files as a GitHub release with the tag `v<version>` (for example `v1.19.0`) and mark it as the latest. Installed copies from 1.19.0 on then tell their users about it; other tag formats are ignored.
 
 The files are not signed, so Windows SmartScreen warns on first use and Smart App Control blocks them where it is on. A code-signing certificate is the only real fix.
 

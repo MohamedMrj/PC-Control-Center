@@ -1,6 +1,6 @@
 # PC management handbook
 
-Windows 10 and 11 • PC Control Center 1.18.0 • 16 December 2026
+Windows 10 and 11 • PC Control Center 1.19.0 • 16 December 2026
 
 New here? Start with **Set up on a new PC** (section 03), or open the step-by-step guide: Settings → **Open setup guide**. The sections about development (05 to 09) are only for people who write code.
 
@@ -98,7 +98,7 @@ Open it with the **PC Control Center** icon on the desktop or in the Start menu.
 
 **Your own profile.** Settings → **Save profile...** writes your choices to a file. On another PC, choose it in the welcome window (**Use a profile file...**) or with Settings → **Load profile...**. A profile holds the look, advanced pages, the update check, the space warnings, the number of days before a project counts as inactive, and the development folder. It never holds your external drive, history or program list, and loading one runs nothing.
 
-**Update:** close the app and open the newer setup file; settings and reports are kept. **Remove:** Windows Settings → Apps → Installed apps → PC Control Center. It asks whether to keep your settings and reports; archive records are always kept.
+**Update:** Home tells you when there is a new version; **Get it** opens the download page. Settings → About → **Check for a new version** looks right away. Download the newer setup file, close the app and open the file; settings and reports are kept. **Remove:** Windows Settings → Apps → Installed apps → PC Control Center. It asks whether to keep your settings and reports; archive records are always kept.
 
 ### Finding your way around
 
@@ -197,7 +197,8 @@ Run a storage check before and after a major installation or cleanup. A complete
 | Run self-test | Only in the development copy: runs the application's automated tests in temporary folders |
 | Tidy old storage checks | Every storage check is about 8 MB. This keeps your 10 newest checks, the very first one (the baseline) and any you gave a name, and removes the rest after you confirm. Unfinished checks older than a day are removed too. Only stored scan results are deleted; no file on your PC is touched |
 | Start with Windows | Opens the app when you sign in to this PC, minimized: click its taskbar button to show it. Off until you tick it. The entry also appears on the **Startup** page; switching it off there unticks this box |
-| Update check | Switches the automatic check for new versions on or off (on by default; see **Updates**) |
+| Update check | Switches the automatic check for new versions of your programs and of this app on or off (on by default; see **Updates**) |
+| Check for a new version / Open download page | Looks for a newer version of PC Control Center itself, or opens the page where you download it |
 | Copy AI instructions | Copies the standing rules for AI coding assistants (handbook section 12) to the clipboard, with your development folder filled in |
 | Open logs / Open configuration | Opens those local folders |
 

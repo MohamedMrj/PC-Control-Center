@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.19.0 - 16 December 2026 (tells you when the app has a new version)
+
+- **New version of PC Control Center itself.** The automatic update check now also looks at the newest release on GitHub. If it is newer, Home says so; **Get it** explains the three steps and opens the download page. Nothing is downloaded or installed by itself.
+- **Settings, About** shows whether you have the newest version, with **Check for a new version** and **Open download page**.
+- The same switch (Settings, **Update check**) turns it off. Nothing about your PC is sent.
+
 ## 1.18.0 - 16 December 2026 (ready to share with other people)
 
 - **One setup file.** `New-SharePackage.ps1` now builds `PC-Control-Center-Setup-<version>.exe` (installs, updates and removes the app for the current user, without administrator rights), a portable zip and the setup guide. It packs a fixed list of files and stops if it finds this PC's user name, computer name or registered drive in them. Setup never replaces or removes a Git copy.

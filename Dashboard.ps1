@@ -25,6 +25,7 @@ $engine = Join-Path $PSScriptRoot 'Engine'
 . "$engine\DevCaches.ps1"
 . "$engine\PackageActions.ps1"
 . "$engine\Updates.ps1"
+. "$engine\AppUpdate.ps1"
 . "$engine\Scripts.ps1"
 . "$engine\Wifi.ps1"
 . "$engine\ResultView.ps1"
@@ -297,6 +298,8 @@ $script:CardInfo=@{
     'Open logs'=@{G=0xE81C;S='Open the folder with the app logs.';C='Opens folder'}
     'Tidy old storage checks'=@{G=0xE74D;S='Remove old storage checks you no longer need. Asks first.';R='Changes'}
     'Run setup again'=@{G=0xE713;S='Open the first-time setup wizard again.'}
+    'Check for a new version'=@{G=0xE72C;S='Look for a newer version of this app.'}
+    'Open download page'=@{G=0xE896;S='Open the page with the newest version of this app.';C='Opens browser'}
     'Open setup guide'=@{G=0xE897;S='Step-by-step guide for installing and setting up this app.';C='Opens guide'}
     'Save profile...'=@{G=0xE74E;S='Save your choices to a file, to use on another PC or share.'}
     'Load profile...'=@{G=0xE8E5;S='Use the choices from a profile file. Asks first.';R='Changes'}
@@ -1769,15 +1772,20 @@ $script:autoCheck.Add_Click({
 })
 $autoCard.Tag.Body.Controls.Add($script:autoCheck); Refresh-AutoStart
 $tabs.Add_SelectedIndexChanged({ if($tabs.SelectedTab -eq $settingsTab){ Refresh-AutoStart } })
-$updCard=New-SettingsCard 'Update check' 'Looks for new versions when the app starts and every 3 hours while it is open. It only looks: nothing is updated until you confirm.' 130
-$script:updCheck=New-Object Windows.Forms.CheckBox; $script:updCheck.Text='Check for updates automatically (asks winget, PyPI and npm over the internet)'; $script:updCheck.AutoSize=$true; $script:updCheck.Dock='Top'; $script:updCheck.Padding=New-Object Windows.Forms.Padding(2,6,0,0)
+$updCard=New-SettingsCard 'Update check' 'Looks for new versions of your programs and this app, at start and every 3 hours. Nothing is updated until you confirm.' 130
+$script:updCheck=New-Object Windows.Forms.CheckBox; $script:updCheck.Text='Check for updates automatically (asks winget, PyPI, npm and GitHub over the internet)'; $script:updCheck.AutoSize=$true; $script:updCheck.Dock='Top'; $script:updCheck.Padding=New-Object Windows.Forms.Padding(2,6,0,0)
 $script:updCheck.Checked=[bool](Get-PccSettings).AutoUpdateCheck
 $script:updCheck.Add_Click({ try{ $s=Get-PccSettings; $s.AutoUpdateCheck=$script:updCheck.Checked; Save-PccSettings $s; Show-UpdateInfo }catch{ Alert $_.Exception.Message } })
 $updCard.Tag.Body.Controls.Add($script:updCheck)
-$aboutCard=New-SettingsCard 'About' '' 150
+$aboutCard=New-SettingsCard 'About' '' 265
 $aboutText=New-Object Windows.Forms.Label; $aboutText.Dock='Fill'; $aboutText.Name='muted'
 $aboutText.Text="PC Control Center $appVersion. Runs locally: no service, no network listener, and nothing is ever deleted without your confirmation.`r`nApplication: $PSScriptRoot`r`nData: $root (Logs, Archives, Configuration)"
 $aboutCard.Tag.Body.Controls.Add($aboutText)
+$script:appVerInfo=New-Object Windows.Forms.Label; $script:appVerInfo.Dock='Top'; $script:appVerInfo.Height=28; $script:appVerInfo.Font=New-Object Drawing.Font('Segoe UI',10)
+$aboutButtons=Panel-Flow; $aboutButtons.Dock='Top'; $aboutButtons.Padding=New-Object Windows.Forms.Padding(0)
+[void](Add-ActionCard $aboutButtons 'Check for a new version' { Start-UpdateCheckNow } $false)
+[void](Add-ActionCard $aboutButtons 'Open download page' { Open-AppDownload } $false)
+$aboutCard.Tag.Body.Controls.Add($aboutButtons); $aboutCard.Tag.Body.Controls.Add($script:appVerInfo)
 $settingsTab.Controls.Add($settingsFlow)
 # Keep the newest 10 storage checks, the first (baseline) and any you named; remove the rest after confirmation.
 # Automatic retention: only the newest 10 of each kind of log or report are kept (Engine\Retention.ps1).
@@ -2404,6 +2412,7 @@ function Refresh-Home {
         if(-not $ext.VolumeGuid){ Add-Attention 'warn' 'External drive not set up. Register it to archive projects safely.' 'Settings' { $tabs.SelectedTab=$settingsTab }; $n++ }
         $prb=@(Get-ShownProblems | Where-Object { $_.Level -ne 'info' })
         if($prb.Count){ $can=@($prb | Where-Object { $_.Mode -ne 'open' }).Count; Add-Attention $(if(@($prb | Where-Object { $_.Level -eq 'bad' }).Count){'bad'}else{'warn'}) "$($prb.Count) problem$(if($prb.Count -ne 1){'s'}) found$(if($can){", $can can be fixed with a click"}): $($prb[0].Title)$(if($prb.Count -gt 1){' and more'})." 'Fix' { $tabs.SelectedTab=$problemsTab }; $n++ }
+        $newApp=Get-NewAppVersion; if($newApp){ Add-Attention 'info' "PC Control Center $newApp is available. You have $appVersion." 'Get it' { Open-AppDownload }; $n++ }
         $upd=@(Get-UpdateRows | Where-Object { $_.Recommended })
         if($upd.Count){ Add-Attention 'info' "$($upd.Count) update$(if($upd.Count -ne 1){'s'}) available: $((@($upd | Select-Object -First 3 | ForEach-Object { $_.Name })) -join ', ')$(if($upd.Count -gt 3){' and more'})." 'Updates' { $tabs.SelectedTab=$updatesTab }; $n++ }
         $schedLast=Get-LastScheduledResult
@@ -3563,7 +3572,25 @@ function Set-UpdateCounts {
     foreach($x in @(@{B=$updSelBtn;T='Update selected';N=$a},@{B=$updAllBtn;T='Update all';N=$b})){ $x.B.Tag.Script.Name=$x.T+$(if($x.N){" ($($x.N))"}else{''}); $x.B.Invalidate() }
     $p=Get-PageRecord $updatesTab; if($p -and $p.Nav){ $p.Nav.Text='  Updates'+$(if($b){"  ($b)"}else{''}) }
 }
+# A newer version of this app (Engine\AppUpdate.ps1). Returns its number, or ''.
+function Get-NewAppVersion { $a=$script:appVer; if($a -and (Test-NewerAppVersion $a.Latest)){ $a.Latest }else{ '' } }
+function Show-AppVersion {
+    $a=$script:appVer; $new=Get-NewAppVersion
+    $t=$(if($script:updJob){ 'Checking for a new version...' }
+        elseif($new){ "Version $new is available. You have $appVersion." }
+        elseif(-not $a){ 'Not checked for a new version yet.' }
+        elseif($a.Error){ "Could not check for a new version $(Format-Ago $a.Time): $($a.Error)" }
+        else{ "You have the newest version. Last checked $(Format-Ago $a.Time)." })
+    if($script:appVerInfo.Text -ne $t){ $script:appVerInfo.Text=$t }
+}
+function Open-AppDownload {
+    $new=Get-NewAppVersion
+    $how=$(if(Test-Path -LiteralPath (Join-Path $PSScriptRoot '.git')){ 'This is a Git copy: you can also update it with git pull.' }else{ "1. Download the file that starts with PC-Control-Center-Setup.`r`n2. Close PC Control Center.`r`n3. Open the downloaded file and click Update.`r`n`r`nYour settings and reports are kept." })
+    if(-not (Ask "$(if($new){"Version $new is available. You have $appVersion."}else{"You have version $appVersion."})`r`n`r`nOpen the download page in your browser?`r`n`r`n$how")){ return }
+    Start-Process $script:AppReleasePage
+}
 function Show-UpdateInfo {
+    Show-AppVersion
     $c=$script:updCache; $t=''
     if($script:updJob){ $t='Checking for updates...  ' }
     if($c){
@@ -3620,6 +3647,7 @@ function Complete-UpdateCheck {
     $code=$null; try{ $j.Process.WaitForExit(); $code=$j.Process.ExitCode }catch{}
     $o=Get-WorkerOutcome $code $j.Completion
     $j.Process.Dispose()
+    $script:appVer=Read-AppVersionCache
     if($o.Outcome -eq 'Succeeded'){ $script:updCache=Read-UpdatesCache }
     else { $e=@((Read-TaskErrors $j.Error) -split "`r?`n" | Where-Object { $_ -match '\S' }); $script:updError=$(if($e.Count){ $e[0] }else{ 'no explanation was given.' }) }
     Show-Updates; Refresh-Home
@@ -4127,7 +4155,7 @@ Set-AdvancedMode ([bool]((Get-PccSettings).ShowAdvanced)) $false
 $tabs.SelectedTab=$homeTab; Update-Nav
 $script:navCurrent=$homeTab; Clear-NavHistory; Set-ActivityOrigin $homeTab
 try { $script:prbHidden=@(Read-HiddenProblems); $script:prbCache=Read-ProblemCache; Show-Problems } catch { Set-Status "Problem list unavailable: $($_.Exception.Message)" 'warn' }
-try { $script:updCache=Read-UpdatesCache; Show-Updates } catch { Set-Status "Updates list unavailable: $($_.Exception.Message)" 'warn' }
+try { $script:appVer=Read-AppVersionCache; $script:updCache=Read-UpdatesCache; Show-Updates } catch { Set-Status "Updates list unavailable: $($_.Exception.Message)" 'warn' }
 try { Refresh-All } catch { Set-Status "Initial refresh failed: $($_.Exception.Message)" 'bad'; Alert $script:status.Text }
 try { Load-Help } catch { Set-Status "Help unavailable: $($_.Exception.Message)" 'warn' }
 if($script:status.Text -eq 'Ready'){ Set-Status "Ready. Everything here is read-only until you confirm an action." }
@@ -4372,6 +4400,12 @@ if($env:PCC_SMOKE_RESULT){
             foreach($fn in @('Show-DuplicateOptions','Show-ScheduleDialog','(Show-KeepRuleDialog @("C:\Users"))','(Show-ResultViewer ''Smoke text result'' ("line one"+[char]13+[char]10+"line two") '''' ''SUCCEEDED'')','(Show-ResultViewer ''Smoke html report'' ''text'' $script:smokeHtml '''')')){ try{ if($fn -like 'Show-*'){ [void](& $fn) } else { [void](Invoke-Expression $fn) }; $lines.Add("DIALOG OK $fn") }catch{ $lines.Add("DIALOG FAIL $fn $($_.Exception.Message)") } }
             $script:dlgTimer.Stop()
         }
+        try{
+            $keepVer=$script:appVer; $seen=@()
+            foreach($v in '999.0.0',$appVersion){ $script:appVer=[pscustomobject]@{Time=Get-Date;Latest=$v;Error=''}; Show-AppVersion; Refresh-Home; $seen+=@($attention.Controls | ForEach-Object { $_.Controls } | Where-Object { $_ -is [Windows.Forms.Label] -and $_.Text -like 'PC Control Center 999.0.0 is available*' }).Count }
+            $lines.Add("APPVERSION $(if(($seen -join ',') -eq '1,0' -and $script:appVerInfo.Text -like 'You have the newest*'){'OK'}else{'FAIL'}) notices=$($seen -join ',') text=$($script:appVerInfo.Text)")
+            $script:appVer=$keepVer; Show-AppVersion; Refresh-Home
+        }catch{ $lines.Add("APPVERSION FAIL $($_.Exception.Message)") }
         if($env:PCC_SMOKE_REQ_SHOT){ try{ Show-RequirementsWindow @(Get-MissingRequirements { $false }); $lines.Add("REQUIREMENTS OK shot=$(Test-Path -LiteralPath $env:PCC_SMOKE_REQ_SHOT)") }catch{ $lines.Add("REQUIREMENTS FAIL $($_.Exception.Message)") } }
         if($env:PCC_SMOKE_WIZARD_SHOT){ try{ Show-SetupWizard $false; $lines.Add("WIZARD OK shot=$(Test-Path -LiteralPath $env:PCC_SMOKE_WIZARD_SHOT)") }catch{ $lines.Add("WIZARD FAIL $($_.Exception.Message)") } }
         $lines.Add("STATUS $($script:status.Text)")

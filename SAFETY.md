@@ -50,6 +50,7 @@ These rules are mandatory. Each one names the mechanism that enforces it.
 
 - The setup program writes only to `%LOCALAPPDATA%\SystemManagement`, the user's Start menu and desktop, and one entry in the user's list of installed apps. An update replaces `App\` only and puts the old version back if it fails. Uninstall keeps settings and reports unless you choose otherwise, and always keeps archive records.
 - App Installer is downloaded only after a click, only from Microsoft's addresses, and is installed only when Windows confirms a valid Microsoft signature.
+- The check for a new version of the app only reads the newest version number from GitHub. The page it opens is a fixed address in the code, and you download and open the file yourself.
 - A configuration profile is data: unknown keys are ignored, values are checked, and nothing in it is run.
 
 ## Known limitations
