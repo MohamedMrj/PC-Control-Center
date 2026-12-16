@@ -36,6 +36,7 @@
 | `Engine\Install-Tracked.ps1` | Winget install/uninstall/upgrade with before/after snapshots. `-Action upgrade` reads the installed version before and after and writes the outcome (`Get-UpgradeOutcome`) |
 | `Engine\Winget.ps1` | Plain-language winget exit codes; language-independent table parser (`ConvertFrom-WingetTables`: columns from the header row above the dash rule); `Get-WingetUpgrades` (rows with Id, Version, Available, Section Normal/Explicit/Pinned, Unknown, InAll, Selectable, Note); `Get-WingetInstalledVersion` |
 | `Engine\Update-Programs.ps1` | Worker entry for Update selected / Update all: re-reads the update list, refuses ids that left it, runs ids one at a time through Install-Tracked, writes `UpdateResult.json` |
+| `Engine\Problems.ps1`, `Engine\ProblemCatalog.ps1`, `Engine\ProblemSet.ps1`, `Engine\Check-Problems.ps1`, `Engine\Fix-Problems.ps1` | Fix problems page (1.17.0). `Problems.ps1`: facts cache, undo records, PATH and file helpers, scan and fix runner. `ProblemCatalog.ps1`: the fixed list of problems. `ProblemSet.ps1` loads both and what they need. The last two are the worker entry points (check only; fix or undo) |
 | `Engine\Updates.ps1`, `Engine\Check-Updates.ps1`, `Engine\Update-Selected.ps1` | Updates page (1.15.0): combined list of winget and package updates (`Get-AllUpdates`, cached in `Logs\Checks\Updates.json`), the quiet check's worker entry, and the worker entry that applies chosen ids. Batches per place: `Get-PackageBatchPlan` / `Invoke-PackageBatchUpdate` in `PackageActions.ps1` |
 | `Engine\Optimize-Windows.ps1` | One-time Windows debloat/privacy script (elevated, hidden; output shown in the app) |
 | `Import-History.ps1` | Copies v1.0/1.1 history from `D:\SystemManagement` |
@@ -85,6 +86,21 @@ Update selected  -> confirmation -> ids to Logs\Checks\ChosenUpdates.json -> Sta
 ```
 
 A check never starts while a task runs, and a check that was running when an update starts is dropped, because its answer would be out of date. npm's `wanted` is the newest version package.json allows; pnpm's `wanted` is only the lockfile version, so pnpm is asked with `--compatible` and its `latest` is used. `npm outdated` exits with 1 when it finds something. Read `Invoke-DevTool`'s `Out` for JSON, because `Text` also contains stderr.
+
+## Fix problems (1.17.0)
+
+```
+$updPoll -> Step-ProblemCheck (last check >24 h ago) -> Start-WorkerProcess Check-Problems.ps1   (read-only, NOT $script:task)
+         -> Logs\Checks\Problems.json -> Show-Problems, Refresh-Home
+Fix      -> confirmation -> Fix-Problems.ps1 -Key 'id|target',... as the user -> then one elevated run for the administrator ones
+         -> FixResult.json per run -> Complete-ProblemRun -> new check
+Undo     -> the same two steps with -Undo 'User|record',...
+```
+
+- **One catalog entry = `New-Problem`** with `Find` (returns findings, reads only) and `Fix` (gets one finding). `Mode` is `auto` (as the user), `admin` or `open`. To add a problem, add one entry; the page, confirmation, worker and tests pick it up.
+- **Keys are `id|target`.** The worker runs `Find` again and acts only on a target that `Find` returns now, so a key can never point a fix at something else.
+- **`Find` that does not apply calls `Skip-Check`** (shown as *Not on this PC*). An error is shown as *Could not check*, never as fine.
+- **Undo records** are in the registry: `HKCU\Software\PC Control Center\Fixes` and, for administrator fixes, the same key in HKLM, where only administrators can write. Change settings through `Set-FixReg`, `Set-FixService` or `Set-PathText`, which write the record first.
 
 ## Navigation history
 

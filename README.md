@@ -2,7 +2,7 @@
 
 Personal Windows 11 storage, software and project management. It has a native Windows Forms dashboard over PowerShell 5.1 engines. There is no service, no web server, no Node/Python dependency and no database.
 
-**Version:** 1.16.2. **User guide:** [Docs/Handbook.md](Docs/Handbook.md), also in the app's **Help** tab (F1).
+**Version:** 1.17.0. **User guide:** [Docs/Handbook.md](Docs/Handbook.md), also in the app's **Help** tab (F1).
 
 ## Run
 On the first start, a short setup window asks a few questions (all optional, all changeable in Settings). It appears only on a fresh install.
@@ -33,7 +33,7 @@ The build uses the C# compiler that ships with the .NET Framework in Windows. No
 
 ## Dependencies
 
-None to install. The app uses components that ship with Windows 11 (Windows PowerShell 5.1, .NET Framework 4.x, Windows Forms, Pester 3.4.0 for tests). Optional tools are used only if present: git, winget, uv, npm/pnpm, code, wsl. Nothing is installed globally, and no environment variable or PATH entry is changed, except by the explicit **Development → Set offline-safe C: paths** button.
+None to install. The app uses components that ship with Windows 11 (Windows PowerShell 5.1, .NET Framework 4.x, Windows Forms, Pester 3.4.0 for tests). Optional tools are used only if present: git, winget, uv, npm/pnpm, code, wsl. Nothing is installed globally, and no environment variable or PATH entry is changed, except by the explicit **Development → Set offline-safe C: paths** button and by the fixes you confirm on the **Fix problems** page.
 
 ## Storage it uses
 

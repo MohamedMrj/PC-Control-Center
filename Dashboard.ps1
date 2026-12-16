@@ -18,6 +18,7 @@ $engine = Join-Path $PSScriptRoot 'Engine'
 . "$engine\Packages.ps1"
 . "$engine\Dependencies.ps1"
 . "$engine\EnvCheck.ps1"
+. "$engine\Problems.ps1"
 . "$engine\PackagesOnline.ps1"
 . "$engine\DevCaches.ps1"
 . "$engine\PackageActions.ps1"
@@ -220,10 +221,14 @@ $script:CardInfo=@{
     'Devices on my network'=@{G=0xE7F4;S='Phones, TVs and PCs on your home network.'}
     'Speed test...'=@{G=0xEC4A;S='Download, upload and delay. Asks first; uses the internet.'}
     'Location settings'=@{G=0xE81D;S='Open the Windows privacy page for Wi-Fi details.'}
+    'Fix ticked'=@{G=0xE90F;S='Solve everything you ticked, after one question.';R='Changes'}
+    'Check again'=@{G=0xE72C;S='Look for problems now. Changes nothing.'}
+    'Hide selected'=@{G=0xED1A;S='This is fine as it is: do not show it again.'}
+    'Undo a fix...'=@{G=0xE7A7;S='Put back a setting that a fix changed.';R='Changes'}
     'Refresh tools'=@{G=0xE72C;S='Check which developer tools are installed.'}
     'Clean dev caches'=@{G=0xEA99;S='Preview and remove rebuildable caches. Asks first.';C='Changes'}
     'Measure dev storage'=@{G=0xEDA2;S='How much space tools, caches and SDKs use.'}
-    'Check environment'=@{G=0xEE92;S='Verify PATH and tool locations are healthy.'}
+    'Check environment'=@{G=0xEE92;S='Find problems with PATH and tools, and fix them.'}
     'Project dependencies'=@{G=0xE8FD;S='Find which projects use which packages.'}
     'Who uses what'=@{G=0xE946;S='Which projects depend on the selected item.'}
     'Copy environment brief for AI'=@{G=0xE8C8;S='Copy a summary of this PC setup to paste to an AI.'}
@@ -1050,6 +1055,17 @@ $softwareGrid=Grid-New; Tab-Layout $softwareTab $softwareGrid $softwareBar
 $softwareGrid.Add_SelectionChanged({ try{ if($softwareGrid.SelectedRows.Count -eq 1){ $script:uninstallSource='row' }; Update-AppUses }catch{} })
 $package.Add_TextChanged({ $script:uninstallSource='id' })
 # Updates (1.15.0): one tick list of everything with a newer version, filled by a quiet background check.
+# Fix problems (1.17.0): what is wrong on this PC, with a button that solves it. Engine: Problems.ps1, ProblemCatalog.ps1.
+$problemsTab=Tab-New 'Problems' 'Fix problems' 'Common problems on this PC, with a button to solve each one. Looking changes nothing; every fix asks first.' 0xE90F 'Fix problems'; $prbBar=Panel-Flow 'TopDown'; $prbBar.WrapContents=$false
+$prbRow=Panel-Flow; $prbBar.Controls.Add($prbRow)
+$prbFixBtn=Primary (Add-ActionCard $prbRow 'Fix ticked' { Start-ProblemFix @(Get-TickedProblemKeys) })
+[void](Add-ActionCard $prbRow 'Check again' { Start-ProblemCheckNow } $false)
+$prbHideBtn=Add-ActionCard $prbRow 'Hide selected' { Hide-SelectedProblem } $false
+[void](Add-ActionCard $prbRow 'Undo a fix...' { Show-FixUndo })
+$prbShow=New-Object PCC.UiCombo; $prbShow.DropDownStyle='DropDownList'; $prbShow.Width=230; [void]$prbShow.Items.AddRange([object[]]@('Problems found','Hidden problems','Everything that is checked')); $prbShow.SelectedIndex=0; $prbRow.Controls.Add($prbShow)
+$prbInfo=Text-Label '' 9; $prbBar.Controls.Add($prbInfo)
+$prbGrid=Grid-New; Tab-Layout $problemsTab $prbGrid $prbBar
+$prbWhy=New-Object Windows.Forms.Label; $prbWhy.Dock='Bottom'; $prbWhy.Height=96; $prbWhy.Name='muted'; $prbWhy.Font=New-Object Drawing.Font('Segoe UI',10); $prbWhy.Padding=New-Object Windows.Forms.Padding(10,8,10,0); $problemsTab.Controls.Add($prbWhy)
 $updatesTab=Tab-New 'Updates' 'Updates' 'New versions of your programs, tools and project packages. Tick what you want and update it in one go.' 0xE895 'Updates'; $updBar=Panel-Flow 'TopDown'; $updBar.WrapContents=$false
 $updRow=Panel-Flow; $updBar.Controls.Add($updRow)
 $updSelBtn=Primary (Add-ActionCard $updRow 'Update selected' { Start-SelectedUpdates @(Get-TickedUpdateIds) })
@@ -1160,7 +1176,7 @@ $devToolsRow=Panel-Flow; $devToolsRow.Name='devrow'; $devToolsBar.Controls.Add($
 [void](Primary (Add-ActionCard $devToolsRow 'Refresh tools' { Refresh-DevTools } $false))
 [void](Add-ActionCard $devToolsRow 'Clean dev caches' { Start-DevCachePreview })
 [void](Add-ActionCard $devToolsRow 'Measure dev storage' { Start-DevStorageReport })
-[void](Add-ActionCard $devToolsRow 'Check environment' { Start-EnvCheck })
+[void](Add-ActionCard $devToolsRow 'Check environment' { $tabs.SelectedTab=$problemsTab; Start-ProblemCheckNow })
 [void](Add-ActionCard $devToolsRow 'Project dependencies' { Start-DependencyScan })
 [void](Add-ActionCard $devToolsRow 'Who uses what' { Show-DependencyUsers } $false)
 [void](Add-ActionCard $devToolsRow 'Copy environment brief for AI' { Copy-AiEnvironmentBrief } $false)
@@ -1199,6 +1215,10 @@ Tab-Layout $systemTab $systemBody $systemBar
 $script:windowsTools=@{
     services=@('services.msc'); taskschd=@('taskschd.msc'); devmgmt=@('devmgmt.msc'); eventvwr=@('eventvwr.msc')
     reliability=@('perfmon.exe','/rel'); security=@('windowsdefender:'); update=@('ms-settings:windowsupdate'); startupapps=@('ms-settings:startupapps')
+    aliases=@('ms-settings:advanced-apps'); disks=@('ms-settings:disksandvolumes'); taskmgr=@('taskmgr.exe'); performance=@('SystemPropertiesPerformance.exe'); uac=@('UserAccountControlSettings.exe'); netplwiz=@('netplwiz.exe')
+    remotedesktop=@('ms-settings:remotedesktop'); msinfo=@('msinfo32.exe'); activation=@('ms-settings:activation'); proxy=@('ms-settings:network-proxy'); airplane=@('ms-settings:network-airplanemode'); network=@('ms-settings:network-status')
+    display=@('ms-settings:display-advanced'); sound=@('ms-settings:sound'); printers=@('ms-settings:printers'); keyboard=@('ms-settings:easeofaccess-keyboard'); mousekeys=@('ms-settings:easeofaccess-mouse'); defaultapps=@('ms-settings:defaultapps'); drivers=@('ms-settings:windowsupdate-optionalupdates')
+    'privacy-camera'=@('ms-settings:privacy-webcam'); 'privacy-microphone'=@('ms-settings:privacy-microphone'); 'privacy-location'=@('ms-settings:privacy-location'); downloads=@('explorer.exe','shell:Downloads'); hosts=@('notepad.exe',"$env:SystemRoot\System32\drivers\etc\hosts")
     storage=@('ms-settings:storagesense'); envvars=@('rundll32.exe','sysdm.cpl,EditEnvironmentVariables')
 }
 function Open-WindowsTool([string]$key){
@@ -1883,6 +1903,7 @@ function Switch-Theme([string]$name=''){
     try{ $s=Get-PccSettings; $s.Theme=$name; Save-PccSettings $s }catch{ Set-Status "Theme not saved: $($_.Exception.Message)" 'warn' }
     Apply-AppTheme
     Refresh-Home
+    Show-Problems
     if($script:helpCurrent){ Show-HelpSection $script:helpCurrent }
 }
 # Theme everything, then restore roles that Apply-Theme cannot infer.
@@ -2262,6 +2283,8 @@ function Refresh-Home {
         if(-not $latest){ Add-Attention 'warn' 'No storage check yet. Run one to start tracking changes.' 'Check now' { Run-Audit $true }; $n++ }
         elseif($lastAge.TotalDays -gt 7){ Add-Attention 'warn' "Last storage check was $(Format-Ago (Get-AuditTime $latest))." 'Check now' { Run-Audit $true }; $n++ }
         if(-not $ext.VolumeGuid){ Add-Attention 'warn' 'External drive not set up. Register it to archive projects safely.' 'Settings' { $tabs.SelectedTab=$settingsTab }; $n++ }
+        $prb=@(Get-ShownProblems | Where-Object { $_.Level -ne 'info' })
+        if($prb.Count){ $can=@($prb | Where-Object { $_.Mode -ne 'open' }).Count; Add-Attention $(if(@($prb | Where-Object { $_.Level -eq 'bad' }).Count){'bad'}else{'warn'}) "$($prb.Count) problem$(if($prb.Count -ne 1){'s'}) found$(if($can){", $can can be fixed with a click"}): $($prb[0].Title)$(if($prb.Count -gt 1){' and more'})." 'Fix' { $tabs.SelectedTab=$problemsTab }; $n++ }
         $upd=@(Get-UpdateRows | Where-Object { $_.Recommended })
         if($upd.Count){ Add-Attention 'info' "$($upd.Count) update$(if($upd.Count -ne 1){'s'}) available: $((@($upd | Select-Object -First 3 | ForEach-Object { $_.Name })) -join ', ')$(if($upd.Count -gt 3){' and more'})." 'Updates' { $tabs.SelectedTab=$updatesTab }; $n++ }
         $schedLast=Get-LastScheduledResult
@@ -2270,7 +2293,7 @@ function Refresh-Home {
             elseif(@($schedLast.Alerts).Count){ Add-Attention 'warn' ([string]@($schedLast.Alerts)[0]+' (automatic check)') 'Free up' { $tabs.SelectedTab=$cleanupTab }; $n++ }
         }
         try{
-            Load-DepCache; Load-EnvCache
+            Load-DepCache
             if($script:depRows){
                 $badDeps=@($script:depRows | Where-Object { $_.Status -eq 'Broken' -or $_.Status -eq 'Missing' })
                 if($badDeps.Count){
@@ -2280,10 +2303,6 @@ function Refresh-Home {
                 $globalUse=@($script:depRows | Where-Object { [string]$_.Needs -like '*global install*' } | ForEach-Object { $_.Project } | Select-Object -Unique)
                 if($globalUse.Count){ Add-Attention 'info' "$($globalUse.Count) project(s) depend on a global Python ($((@($globalUse | Select-Object -First 2)) -join ', '))." 'Review' { $tabs.SelectedTab=$devToolsTab; Set-DependencyGrid $script:depRows }; $n++ }
                 if($script:depTime -and ((Get-Date)-$script:depTime).TotalDays -gt 14){ Add-Attention 'info' "Project dependencies were last checked $(Format-Ago $script:depTime)." 'Check now' { $tabs.SelectedTab=$devToolsTab; Start-DependencyScan }; $n++ }
-            }
-            if($script:envRows){
-                $envWarn=@($script:envRows | Where-Object { $_.Status -eq 'Warning' })
-                if($envWarn.Count){ Add-Attention 'warn' "Environment check: $($envWarn.Count) thing(s) worth a look ($(@($envWarn | Select-Object -First 1 | ForEach-Object { $_.Item })))." 'Review' { $tabs.SelectedTab=$devToolsTab; Set-EnvCheckGrid $script:envRows }; $n++ }
             }
         }catch{ }
         if($dirty.Count){ Add-Attention 'warn' "$($dirty.Count) project(s) have uncommitted or unpushed Git work." 'Projects' { $projectView.SelectedIndex=0; $tabs.SelectedTab=$projectsTab }; $n++ }
@@ -2653,18 +2672,20 @@ function Show-HtmlReport([string]$title,[string]$path){
 }
 # Administrator tasks: a hidden elevated PowerShell writes its output to a file; the app tails it into Activity
 # and shows the finished result in the viewer. One UAC prompt, no console window.
-function Start-ElevatedTask([string]$label,[string]$innerCommand,[scriptblock]$resultActions=$null){
+# $onSuccess (receives the task folder) replaces the results window; $stay keeps the current page, as in Start-Task.
+function Start-ElevatedTask([string]$label,[string]$innerCommand,[scriptblock]$resultActions=$null,[scriptblock]$onSuccess=$null,[bool]$stay=$false){
     Require-Drive
     if($null -ne $script:task){ throw 'Another operation is already running.' }
     $dir=New-RunFolder (Join-Path $root 'Logs\Dashboard') 'Task'
     $out=Join-Path $dir 'Output.txt'; $mk=Join-Path $dir 'ElevatedResult.txt'
+    $innerCommand=$innerCommand.Replace('__TASK_FOLDER__',(Quote-PS $dir))
     # -Width 512: like the background worker, so long lines and tables are not cut into pieces (see Engine\Worker.ps1).
     $command='$ErrorActionPreference=''Stop''; try { '+$innerCommand+' *>&1 | Out-File -LiteralPath '+(Quote-PS $out)+' -Encoding UTF8 -Width 512; Set-Content -LiteralPath '+(Quote-PS $mk)+' -Value OK } catch { ($_ | Out-String -Width 512) | Out-File -LiteralPath '+(Quote-PS $out)+' -Append -Encoding UTF8 -Width 512; Set-Content -LiteralPath '+(Quote-PS $mk)+' -Value FAIL }'
     $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
     try{ $proc=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-EncodedCommand',$encoded) -Verb RunAs -PassThru }
     catch{ Alert 'Windows did not grant administrator rights, so nothing was run.'; return $false }
-    $script:task=[pscustomobject]@{Process=$proc;Label=$label;Output='';Error='';Folder=$dir;Elevated=$true;Completion=$null;OnSuccess=$null;Cancelled=$false;CancelWarning='';ShowResult=$true;OutFile=$out;Marker=$mk;ResultActions=$resultActions;OriginTab=(Get-TaskOrigin)}
-    Set-ActivityOrigin $script:task.OriginTab; Set-Busy $true; $script:status.Text="Running: $label (administrator)"; $tabs.SelectedTab=$activityTab; Show-ActivityText; $activity.Text="Running $label with administrator rights. The result appears here when it finishes."
+    $script:task=[pscustomobject]@{Process=$proc;Label=$label;Output='';Error='';Folder=$dir;Elevated=$true;Completion=$null;OnSuccess=$onSuccess;Cancelled=$false;CancelWarning='';ShowResult=($null -eq $onSuccess);OutFile=$out;Marker=$mk;ResultActions=$resultActions;OriginTab=(Get-TaskOrigin)}
+    Set-ActivityOrigin $script:task.OriginTab; Set-Busy $true; $script:status.Text="Running: $label (administrator)"; if(-not $stay){ $tabs.SelectedTab=$activityTab }; Show-ActivityText; $activity.Text="Running $label with administrator rights. The result appears here when it finishes."
     $true
 }
 function Format-Preflight($pre){
@@ -2850,9 +2871,8 @@ function Refresh-All {
         Refresh-Home
     } finally { $form.Cursor=[Windows.Forms.Cursors]::Default }
 }
-# Refresh re-reads the environment check and dependency map too (about 0.3 s, read-only), so Home never shows an old warning.
+# Refresh re-reads the dependency map too (read-only), so Home never shows an old warning.
 function Update-CheckCaches {
-    try{ $rows=@(Get-EnvCheck); Write-CheckCache 'Environment' $rows; $script:envRows=$rows; $script:envTime=Get-Date }catch{ }
     try{ $s=Get-PccSettings; $scan=Get-DependencyScanRoots $s $true; $rows=@(Get-ProjectDependencies -ProjectRoots $scan.Roots -DevRoot $s.DevRoot); Write-CheckCache 'Dependencies' $rows @{ ExternalIncluded=$scan.ExternalIncluded }; $script:depRows=$rows; $script:depTime=Get-Date; $script:depExternal=$scan.ExternalIncluded }catch{ }
 }
 function Refresh-ExternalInfo {
@@ -3217,33 +3237,13 @@ function Start-DevStorageReport {
     } '' $true
 }
 # ---- Environment check: tool installed but not visible, second copies, PATH and variable drift (read-only) ----
-function Start-EnvCheck {
-    Start-Task 'Checking development environment (read-only)' ('& '+(Quote-PS (Join-Path $engine 'Check-Environment.ps1'))+' -ResultFolder __TASK_FOLDER__') {
-        param($folder)
-        $rows=@(ConvertFrom-JsonArray (Get-Content -LiteralPath (Join-Path $folder 'EnvCheck.json') -Raw))
-        Set-EnvCheckGrid $rows
-        $c=Read-CheckCache 'Environment'; if($c){ $script:envRows=@($c.Rows); $script:envTime=$c.Time }
-        Refresh-Home
-    } '' $true
-}
-function Set-EnvCheckGrid($rows) {
-    $rows=@($rows)
-    Fill-Grid $devToolsGrid @($rows | ForEach-Object { [pscustomobject]@{Status=$_.Status;Item=$_.Item;Detail=$_.Detail;'What to do'=$_.Fix} }) @('Status','Item','Detail','What to do')
-    $w=@($rows | Where-Object { $_.Status -eq 'Warning' }).Count
-    Set-Status $(if($w){"Environment check: $w thing(s) worth a look. Click Refresh tools to see installed tools again."}else{'Environment check: nothing wrong found.'})
-}
 # ---- What each project depends on: runtimes, package managers, tools (read-only) ----
-$script:depRows=$null; $script:depTime=$null; $script:depExternal=$false; $script:envRows=$null; $script:envTime=$null
+$script:depRows=$null; $script:depTime=$null; $script:depExternal=$false
 # The last results are kept on disk (Logs\Checks) so they survive a restart and feed Home and Apps.
 function Load-DepCache {
     if($script:depRows){ return }
     $c=Read-CheckCache 'Dependencies'
     if($c){ $script:depRows=@($c.Rows); $script:depTime=$c.Time; $script:depExternal=[bool]$c.ExternalIncluded }
-}
-function Load-EnvCache {
-    if($script:envRows){ return }
-    $c=Read-CheckCache 'Environment'
-    if($c){ $script:envRows=@($c.Rows); $script:envTime=$c.Time }
 }
 function Start-DependencyScan {
     Start-Task 'Reading what projects depend on (read-only)' ('& '+(Quote-PS (Join-Path $engine 'List-Dependencies.ps1'))+' -ResultFolder __TASK_FOLDER__') {
@@ -3568,6 +3568,194 @@ function Start-SelectedUpdates([string[]]$ids){
     } 'Cancelling stops after what is being updated now; an installer that already started may still finish. The list is checked again afterwards.' $false $false
     Request-UpdateRecheck
 }
+# ---- Fix problems page (1.17.0) ------------------------------------------------------------------
+# Like the update check, the check is a separate hidden worker: it never locks the buttons or takes over Activity.
+$script:prbCache=$null; $script:prbJob=$null; $script:prbAttempt=$null; $script:prbError=''; $script:prbHidden=@(); $script:prbTicks=@{}; $script:prbRun=$null; $script:prbFilling=$false
+$script:prbLevel=@{bad='Serious';warn='Worth fixing';info='Good to know'}
+# Where an "open" button leads: a page of this app, a Windows tool from the fixed list, or one of three installs.
+$script:prbPages=@{'page:apps'='softwareTab';'page:updates'='updatesTab';'page:projects'='projectsTab';'page:cleanup'='cleanupTab';'page:storage'='reportsTab';'page:startup'='startupTab';'page:wifi'='wifiTab';'page:scripts'='scriptsTab'}
+$script:prbInstalls=@('Microsoft.VCRedist.2015+.x64','Microsoft.VCRedist.2015+.x86','Microsoft.EdgeWebView2Runtime')
+function Test-ProblemOpenKey([string]$key){ $script:prbPages.ContainsKey($key) -or $script:windowsTools.ContainsKey($key) -or $key -ceq 'restart' -or ($key -like 'install:*' -and $script:prbInstalls -ccontains $key.Substring(8)) }
+function Open-ProblemPage([string]$key){
+    if(-not (Test-ProblemOpenKey $key)){ throw "Unknown page: $key" }
+    if($script:prbPages.ContainsKey($key)){ $tabs.SelectedTab=(Get-Variable -Name $script:prbPages[$key] -Scope Script -ValueOnly); return }
+    if($key -like 'install:*'){ Start-InstallCheck $key.Substring(8) ''; return }
+    if($key -ceq 'restart'){ Restart-ThisPc; return }
+    Open-WindowsTool $key
+    Set-Status 'Opened in Windows. Click Check again when you are done there.'
+}
+function Restart-ThisPc {
+    if($null -ne $script:task){ throw 'Another operation is running. Wait until it is finished.' }
+    if(-not (Ask "Restart the PC?`r`n`r`nSave your work in all programs first. Windows restarts one minute after you click Yes and closes everything that is open.")){ return }
+    $sd=Join-Path $env:SystemRoot 'System32\shutdown.exe'
+    & $sd /r /t 60; if($LASTEXITCODE -ne 0){ throw "Windows did not accept the restart (code $LASTEXITCODE)." }
+    if(Ask "Windows restarts within a minute. Save your work now.`r`n`r`nCancel the restart?"){ & $sd /a; Set-Status 'The restart was cancelled.' }
+}
+function Get-ShownProblems { if($script:prbCache){ foreach($r in $script:prbCache.Rows){ if($script:prbHidden -cnotcontains [string]$r.Key){ $r } } } }
+function Get-TickedProblemKeys { if($prbGrid.Columns.Contains('Pick')){ foreach($r in $prbGrid.Rows){ if([bool]$r.Cells['Pick'].Value){ [string]$r.Tag } } } }
+function Get-ProblemRow([string]$key){ if($script:prbCache){ @($script:prbCache.Rows | Where-Object { [string]$_.Key -ceq $key }) | Select-Object -First 1 } }
+function Show-Problems {
+    $script:prbFilling=$true; $mode=$prbShow.SelectedIndex
+    $prbGrid.SuspendLayout()
+    try{
+        $prbGrid.Rows.Clear(); $prbGrid.Columns.Clear()
+        if($mode -eq 2){
+            $prbGrid.ReadOnly=$true
+            foreach($c in @(@('State','Result',75),@('Area','Area',110),@('Problem','What is checked',220),@('Solution','How it is solved',260))){ [void]$prbGrid.Columns.Add($c[0],$c[1]); $prbGrid.Columns[$c[0]].FillWeight=$c[2] }
+            if($script:prbCache){ foreach($x in $script:prbCache.Checks){ $i=$prbGrid.Rows.Add(@($(if($x.State -eq 'OK'){'Fine'}else{[string]$x.State}),[string]$x.Area,([string]$x.Title+$(if($x.Note){"  ($($x.Note))"}else{''})),[string]$x.Action)); $prbGrid.Rows[$i].Tag=''
+                $prbGrid.Rows[$i].Cells['State'].Style.ForeColor=$(switch($x.State){'OK'{$script:T.Good}'Problem'{$script:T.Warn}'Could not check'{$script:T.Bad}default{$script:T.Muted}}) } }
+        } else {
+            $prbGrid.ReadOnly=$false; $prbGrid.EditMode='EditOnEnter'
+            $pick=New-Object Windows.Forms.DataGridViewCheckBoxColumn; $pick.Name='Pick'; $pick.HeaderText=''; $pick.Width=44; $pick.AutoSizeMode='None'; $pick.SortMode='NotSortable'; [void]$prbGrid.Columns.Add($pick)
+            foreach($c in @(@('Level','Importance',70),@('Problem','Problem',210),@('Found','What was found',190),@('Solution','What the button does',230))){ [void]$prbGrid.Columns.Add($c[0],$c[1]); $prbGrid.Columns[$c[0]].FillWeight=$c[2]; $prbGrid.Columns[$c[0]].ReadOnly=$true }
+            $prbGrid.Columns['Level'].AutoSizeMode='None'; $prbGrid.Columns['Level'].Width=128
+            [void]$prbGrid.Columns.Add('Do',''); $d=$prbGrid.Columns['Do']; $d.Width=112; $d.AutoSizeMode='None'; $d.ReadOnly=$true; $d.SortMode='NotSortable'
+            $rows=$(if($mode -eq 1){ if($script:prbCache){ $script:prbCache.Rows | Where-Object { $script:prbHidden -ccontains [string]$_.Key } } }else{ Get-ShownProblems })
+            foreach($r in @($rows)){
+                if($null -eq $r){ continue }
+                $key=[string]$r.Key; $can=($r.Mode -ne 'open' -and $mode -eq 0)
+                $on=$can -and $(if($script:prbTicks.ContainsKey($key)){ [bool]$script:prbTicks[$key] }else{ [bool]$r.Tick })
+                $i=$prbGrid.Rows.Add(@($on,$script:prbLevel[[string]$r.Level],[string]$r.Title,[string]$r.Detail,[string]$r.Action,$(if($r.Mode -ne 'open'){'Fix'}elseif([string]$r.Open -like 'install:*'){'Install...'}elseif($r.Open -eq 'restart'){'Restart...'}else{'Open'})))
+                $row=$prbGrid.Rows[$i]; $row.Tag=$key
+                if($can){ $row.Cells['Pick'].ReadOnly=$false }else{ $row.Cells['Pick']=New-Object Windows.Forms.DataGridViewTextBoxCell; $row.Cells['Pick'].Value=''; $row.Cells['Pick'].ReadOnly=$true }
+                $row.Cells['Level'].Style.ForeColor=$(switch([string]$r.Level){'bad'{$script:T.Bad}'warn'{$script:T.Warn}default{$script:T.Accent}})
+            }
+        }
+        $prbGrid.ClearSelection()
+    } finally { $prbGrid.ResumeLayout(); $script:prbFilling=$false }
+    $prbHideBtn.Tag.Script.Name=$(if($mode -eq 1){'Show again'}else{'Hide selected'}); $prbHideBtn.Invalidate()
+    Set-ProblemCounts; Show-ProblemInfo; Show-ProblemWhy
+}
+function Set-ProblemCounts {
+    $n=@(Get-TickedProblemKeys).Count; $prbFixBtn.Tag.Script.Name='Fix ticked'+$(if($n){" ($n)"}else{''}); $prbFixBtn.Invalidate()
+    $w=@(Get-ShownProblems | Where-Object { $_.Level -ne 'info' }).Count
+    $p=Get-PageRecord $problemsTab; if($p -and $p.Nav){ $p.Nav.Text='  Fix problems'+$(if($w){"  ($w)"}else{''}) }
+}
+function Show-ProblemInfo {
+    $t=$(if($script:prbJob){ 'Looking for problems (about 10 seconds)...  ' }else{ '' }); $c=$script:prbCache
+    if($c){
+        $s=@(Get-ShownProblems); $f=@($s | Where-Object { $_.Mode -ne 'open' }).Count; $h=@($c.Rows).Count-$s.Count; $x=@($c.Checks | Where-Object { $_.State -eq 'Could not check' }).Count
+        $t+=$(if($s.Count){ "$($s.Count) found: $f can be fixed here, $($s.Count-$f) on the page that Open shows." }else{ 'No problems found.' })
+        $t+=" $(@($c.Checks).Count) checks, last done $(Format-Ago $c.Time)."
+        if($h){ $t+=" $h hidden." }; if($x){ $t+=" $x could not be checked (see Everything that is checked)." }
+    } elseif(-not $script:prbJob){ $t='Not checked yet. Click Check again.' }
+    if($script:prbError){ $t+="`r`nThe last check did not finish: $($script:prbError)" }
+    if($prbInfo.Text -ne $t){ $prbInfo.Text=$t }
+}
+function Show-ProblemWhy {
+    $r=$null; if($prbGrid.SelectedRows.Count -eq 1 -and $prbGrid.SelectedRows[0].Tag){ $r=Get-ProblemRow ([string]$prbGrid.SelectedRows[0].Tag) }
+    $prbWhy.Text=$(if($r){ "$($r.Why)`r`nFound: $($r.Detail)`r`n$($(if($r.Mode -eq 'open'){'Open: '}else{'Fix: '}))$($r.Action)$(if($r.Mode -eq 'admin'){' Windows asks for administrator permission.'})$(if($r.Undo){' You can undo it.'})" }elseif($prbShow.SelectedIndex -eq 2){ 'Not on this PC: the check does not apply here, for example because a program is not installed.' }else{ 'Select a row to read why it matters. Click its button to solve only that one, or tick several and click Fix ticked.' })
+}
+function Start-ProblemCheck {
+    if($script:prbJob){ return }
+    $script:prbAttempt=Get-Date; $script:prbError=''
+    $dir=Join-Path $root 'Logs\Checks\ProblemCheck'; New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    Remove-Item -LiteralPath (Join-Path $dir 'WorkerExitCode.txt') -ErrorAction SilentlyContinue
+    $script:prbJob=Start-WorkerProcess ('& '+(Quote-PS (Join-Path $engine 'Check-Problems.ps1'))) $dir
+    Show-ProblemInfo
+}
+function Start-ProblemCheckNow { if($null -ne $script:task){ throw 'Another operation is running. Try again when it is finished.' }; Start-ProblemCheck }
+function Stop-ProblemCheck { $j=$script:prbJob; if($j){ $script:prbJob=$null; try{ Stop-WorkerTree $j.Process; $j.Process.Dispose() }catch{} } }
+# Called by the same timer as the update check. At most one check a day by itself, only while the app is open.
+function Step-ProblemCheck {
+    $j=$script:prbJob
+    if($j){
+        if(-not $j.Process.HasExited){ if(((Get-Date)-$script:prbAttempt).TotalMinutes -gt 5){ Stop-ProblemCheck; $script:prbError='it took more than 5 minutes and was stopped.'; Show-ProblemInfo }; return }
+        $script:prbJob=$null; $code=$null; try{ $j.Process.WaitForExit(); $code=$j.Process.ExitCode }catch{}
+        $o=Get-WorkerOutcome $code $j.Completion; $j.Process.Dispose()
+        if($o.Outcome -eq 'Succeeded'){ $script:prbCache=Read-ProblemCache }
+        else { $e=@((Read-TaskErrors $j.Error) -split "`r?`n" | Where-Object { $_ -match '\S' }); $script:prbError=$(if($e.Count){ $e[0] }else{ 'no explanation was given.' }) }
+        Show-Problems; Refresh-Home; return
+    }
+    if($null -ne $script:task -or (Test-FirstRunNeeded (Get-PccSettingsPath))){ return }
+    $last=$(if($script:prbCache){ $script:prbCache.Time }else{ [datetime]::MinValue })
+    if(((Get-Date)-$last).TotalHours -ge 24 -and ($null -eq $script:prbAttempt -or ((Get-Date)-$script:prbAttempt).TotalHours -ge 1)){ Start-ProblemCheck }
+}
+# One problem or several. Your own settings are changed as you; the rest in one administrator run after that.
+function Start-ProblemFix([string[]]$keys){
+    $rows=@(foreach($k in @($keys | Where-Object { $_ })){ $r=Get-ProblemRow $k; if($r){ $r } })
+    if($rows.Count -eq 1 -and $rows[0].Mode -eq 'open'){ Open-ProblemPage ([string]$rows[0].Open); return }
+    $rows=@($rows | Where-Object { $_.Mode -ne 'open' })
+    if(-not $rows.Count){ throw 'Tick at least one problem first, or click the button in its row.' }
+    if($null -ne $script:task){ throw 'Another operation is already running.' }
+    $admin=@($rows | Where-Object { $_.Mode -eq 'admin' }); $own=@($rows | Where-Object { $_.Mode -eq 'auto' })
+    $n=New-Object 'System.Collections.Generic.List[string]'
+    foreach($r in ($own+$admin)){ $n.Add("$($r.Title)"); $n.Add("    Found: $($r.Detail)"); $n.Add("    Fix: $($r.Action)"); $n.Add("    "+$(if($r.Undo){'Can be undone with Undo a fix.'}else{'Cannot be undone from here.'})+$(if($r.Mode -eq 'admin'){' Needs administrator permission.'}else{''})); $n.Add('') }
+    $n.Add('Each problem is looked up again first; what is already solved is left alone. Afterwards it is checked again.')
+    if($admin.Count){ $n.Add('Windows asks for administrator permission once.') }
+    $d=Show-TextDialog "Fix $($rows.Count) problem$(if($rows.Count -ne 1){'s'})?" ($n -join "`r`n") $(if($rows.Count -eq 1){'Fix it'}else{"Fix $($rows.Count)"}) ''
+    if(-not $d.OK){ Set-Status 'Nothing was changed.'; return }
+    Start-ProblemRun 'Key' @($own | ForEach-Object { [string]$_.Key }) @($admin | ForEach-Object { [string]$_.Key }) "Fixing $($rows.Count) problem$(if($rows.Count -ne 1){'s'})"
+}
+function Get-ProblemCommand([string]$param,[string[]]$ids){ '& '+(Quote-PS (Join-Path $engine 'Fix-Problems.ps1'))+" -$param "+((@($ids | ForEach-Object { Quote-PS $_ })) -join ',')+' -ResultFolder __TASK_FOLDER__' }
+function Start-ProblemRun([string]$param,[string[]]$own,[string[]]$admin,[string]$label){
+    if($null -ne $script:task){ throw 'Another operation is already running.' }
+    Stop-ProblemCheck
+    $script:prbRun=@{Param=$param;Admin=@($admin | Where-Object { $_ });Label=$label;Rows=(New-Object 'System.Collections.Generic.List[object]')}
+    if(@($own | Where-Object { $_ }).Count){ Start-Task $label (Get-ProblemCommand $param $own) { param($f) Step-ProblemRun $f } 'What was already fixed stays fixed.' $true $false }
+    else { Step-ProblemRun '' }
+}
+# After each part: collect its results, start the administrator part if there is one, then show the outcome.
+function Step-ProblemRun([string]$folder){
+    $run=$script:prbRun; if(-not $run){ return }
+    if($folder){ foreach($r in @((ConvertFrom-Json -InputObject (Get-Content -LiteralPath (Join-Path $folder 'FixResult.json') -Raw)).Rows)){ if($null -ne $r){ $run.Rows.Add($r) } } }
+    if($run.Admin.Count){
+        $ids=$run.Admin; $run.Admin=@()
+        if(Start-ElevatedTask $run.Label (Get-ProblemCommand $run.Param $ids) $null { param($f) Step-ProblemRun $f } $true){ return }
+        foreach($k in $ids){ $x=$(if($run.Param -eq 'Key'){ Get-ProblemRow $k }else{ $null }); $run.Rows.Add([pscustomobject]@{Key=$k;Problem=$(if($x){$x.Title}else{$k});Result='Not done';Note='Administrator permission was not given.'}) }
+    }
+    $script:prbRun=$null; Complete-ProblemRun $run.Rows.ToArray()
+}
+function Complete-ProblemRun($rows){
+    $rows=@($rows); $good=@('Fixed','Already solved','Put back'); $later=@('Done','Restart needed')
+    # Programs started from this app get the new PATH too.
+    try{ $env:PATH=Get-FreshPath; Refresh-DevTools }catch{}
+    $gone=@($rows | Where-Object { $good -contains $_.Result } | ForEach-Object { [string]$_.Key })
+    if($script:prbCache){ $script:prbCache.Rows=@($script:prbCache.Rows | Where-Object { $gone -cnotcontains [string]$_.Key }) }
+    foreach($k in $gone){ $script:prbTicks.Remove($k) }
+    $script:startupDirty=$true
+    Show-Problems; Refresh-Home; Start-ProblemCheck
+    $ok=@($rows | Where-Object { $good -contains $_.Result }).Count; $half=@($rows | Where-Object { $later -contains $_.Result }).Count
+    $tone=$(if($ok -eq $rows.Count){'good'}elseif($ok+$half){'warn'}else{'bad'})
+    $verdict=$(if($rows.Count -eq 1){ "$($rows[0].Result): $($rows[0].Problem)" }else{ "$ok of $($rows.Count) solved."+$(if($half){" $half need a look: read the note."}else{''}) })
+    Set-Status $verdict $tone
+    # One problem, solved: the row is gone and the status bar says so. Anything else deserves a window.
+    if($rows.Count -eq 1 -and $tone -eq 'good'){ return }
+    $table=($rows | ForEach-Object { [pscustomobject]@{Problem=$_.Problem;Result=$_.Result;Note=$_.Note} } | Format-Table -AutoSize | Out-String -Width 400).Trim()
+    Show-FinishedResult 'Fix problems' ($table+"`r`n`r`nFixed = checked again, and the problem is gone. Done = the repair ran, but Windows gives no way to check it again here. Still there = the fix ran without success. The full output is in Activity, Open task logs.") '' $verdict $tone $null
+}
+function Hide-SelectedProblem {
+    if($prbShow.SelectedIndex -eq 2 -or $prbGrid.SelectedRows.Count -ne 1){ throw 'Select one problem first.' }
+    $key=[string]$prbGrid.SelectedRows[0].Tag
+    $script:prbHidden=@($(if($prbShow.SelectedIndex -eq 1){ $script:prbHidden | Where-Object { $_ -cne $key } }else{ $script:prbHidden; $key }))
+    Save-HiddenProblems $script:prbHidden
+    Set-Status $(if($prbShow.SelectedIndex -eq 1){'This problem is shown again.'}else{'Hidden. Choose Hidden problems in the list to bring it back.'})
+    Show-Problems; Refresh-Home
+}
+function Show-FixUndo {
+    $rec=@(@(Get-FixRecords 'User')+@(Get-FixRecords 'Machine') | Sort-Object When -Descending)
+    if(-not $rec.Count){ Alert "There is nothing to undo.`r`n`r`nOnly fixes that change a setting are listed here. Deleted temporary files and similar do not come back."; return }
+    $spec=@{Hint='Tick a fix to put the old setting back. A setting that was changed again later is left alone.';Columns=@('When','Fixed problem','Setting')
+        Rows=@(foreach($r in $rec){ @{Id=$r.Id;Values=@($r.When.ToString('yyyy-MM-dd HH:mm'),$r.Title,"$($r.What)$(if($r.Scope -eq 'Machine'){' (needs admin)'})");Checked=$false;Selectable=$true;InAll=$false} })
+        Actions=@(@{Text='Put back selected';Kind='change';Needs='selection';Run={ param($ids) Start-FixUndo $ids }})}
+    Show-ResultViewer 'Undo a fix' "$($rec.Count) fix(es) can be undone.`r`n`r`nThe problem that was fixed will then come back." '' "$($rec.Count) fix(es) can be undone." 'good' $spec
+}
+function Start-FixUndo([string[]]$ids){
+    $rec=@(@(Get-FixRecords 'User')+@(Get-FixRecords 'Machine') | Where-Object { $ids -ccontains $_.Id })
+    if(-not $rec.Count){ throw 'None of these fixes can be undone any more.' }
+    if(-not (Ask ("Put back the old setting of:`r`n`r`n"+(($rec | ForEach-Object { "$($_.Title)  ($($_.What))" }) -join "`r`n")))){ Set-Status 'Nothing was changed.'; return }
+    Start-ProblemRun 'Undo' @($rec | Where-Object { $_.Scope -eq 'User' } | ForEach-Object { $_.Id }) @($rec | Where-Object { $_.Scope -eq 'Machine' } | ForEach-Object { $_.Id }) 'Undo a fix'
+}
+# The button in each row.
+function Paint-ProblemButton($grid,$e){
+    if($e.RowIndex -lt 0 -or $e.ColumnIndex -lt 0 -or $grid.Columns[$e.ColumnIndex].Name -ne 'Do'){ return }
+    $e.PaintBackground($e.CellBounds,$true); $T=$script:T; $fix=([string]$e.Value -eq 'Fix'); $g=$e.Graphics; $g.SmoothingMode='AntiAlias'; $g.TextRenderingHint='ClearTypeGridFit'
+    $r=New-Object Drawing.RectangleF(($e.CellBounds.X+8),($e.CellBounds.Y+5),($e.CellBounds.Width-18),($e.CellBounds.Height-11))
+    $p=New-RoundedPath $r 6; $b=New-Object Drawing.SolidBrush $(if($fix){$T.Accent}else{$T.Surface2}); $g.FillPath($b,$p); $b.Dispose()
+    if(-not $fix){ $pen=New-Object Drawing.Pen $T.Border; $g.DrawPath($pen,$p); $pen.Dispose() }
+    $f=New-Object Drawing.Font('Segoe UI Semibold',9); $tb=New-Object Drawing.SolidBrush $(if($fix){$T.AccentInk}else{$T.Ink}); $sf=New-Object Drawing.StringFormat; $sf.Alignment='Center'; $sf.LineAlignment='Center'
+    $g.DrawString([string]$e.Value,$f,$tb,$r,$sf); $f.Dispose(); $tb.Dispose(); $sf.Dispose(); $p.Dispose(); $e.Handled=$true
+}
 function Copy-PackageList {
     if($pkgGrid.Rows.Count -eq 0){ throw 'Nothing to copy yet. Click Scan packages first.' }
     $lines=@('Name'+"`t"+'Version'+"`t"+'Ecosystem'+"`t"+'Scope'+"`t"+'Owner')
@@ -3701,9 +3889,23 @@ $updGrid.Add_CurrentCellDirtyStateChanged({ param($s,$e) if($s.IsCurrentCellDirt
 $updGrid.Add_CellValueChanged({ param($s,$e) try{ if(-not $script:updFilling -and $e.RowIndex -ge 0 -and $e.ColumnIndex -eq 0){ $r=$s.Rows[$e.RowIndex]; $script:updTicks[[string]$r.Tag]=[bool]$r.Cells['Pick'].Value; Set-UpdateCounts } }catch{} })
 $updGrid.Add_KeyDown({ param($s,$e) if($e.KeyCode -eq 'Space' -and $s.CurrentRow -and $s.CurrentCell.ColumnIndex -ne 0 -and -not $s.CurrentRow.Cells['Pick'].ReadOnly){ $c=$s.CurrentRow.Cells['Pick']; $c.Value=-not [bool]$c.Value; $e.Handled=$true; $e.SuppressKeyPress=$true } })
 $updGrid.Add_CellDoubleClick({ param($s,$e) if($e.RowIndex -ge 0 -and $e.ColumnIndex -gt 0){ $c=$s.Rows[$e.RowIndex].Cells['Pick']; if(-not $c.ReadOnly){ $c.Value=-not [bool]$c.Value } } })
+$prbGrid.Add_CellPainting({ param($s,$e) try{ Paint-ProblemButton $s $e }catch{} })
+$prbGrid.Add_CurrentCellDirtyStateChanged({ param($s,$e) if($s.IsCurrentCellDirty){ [void]$s.CommitEdit('CurrentCellChange') } })
+$prbGrid.Add_CellValueChanged({ param($s,$e) try{ if(-not $script:prbFilling -and $e.RowIndex -ge 0 -and $s.Columns[$e.ColumnIndex].Name -eq 'Pick'){ $r=$s.Rows[$e.RowIndex]; $script:prbTicks[[string]$r.Tag]=[bool]$r.Cells['Pick'].Value; Set-ProblemCounts } }catch{} })
+$prbGrid.Add_CellClick({ param($s,$e) try{ if($e.RowIndex -ge 0 -and $e.ColumnIndex -ge 0 -and $s.Columns[$e.ColumnIndex].Name -eq 'Do'){ Start-ProblemFix @([string]$s.Rows[$e.RowIndex].Tag) } }catch{ Alert $_.Exception.Message } })
+$prbGrid.Add_CellMouseMove({ param($s,$e) $s.Cursor=$(if($e.RowIndex -ge 0 -and $e.ColumnIndex -ge 0 -and $s.Columns[$e.ColumnIndex].Name -eq 'Do'){[Windows.Forms.Cursors]::Hand}else{[Windows.Forms.Cursors]::Default}) })
+# Keyboard: Space ticks the row, Enter is its button.
+$prbGrid.Add_KeyDown({ param($s,$e) try{
+    if(-not $s.CurrentRow -or -not $s.Columns.Contains('Do')){ return }
+    if($e.KeyCode -eq 'Return'){ $e.Handled=$true; Start-ProblemFix @([string]$s.CurrentRow.Tag) }
+    elseif($e.KeyCode -eq 'Space' -and $s.CurrentCell.ColumnIndex -ne 0 -and -not $s.CurrentRow.Cells['Pick'].ReadOnly){ $c=$s.CurrentRow.Cells['Pick']; $c.Value=-not [bool]$c.Value; $e.Handled=$true; $e.SuppressKeyPress=$true }
+}catch{ Alert $_.Exception.Message } })
+$prbGrid.Add_SelectionChanged({ try{ if(-not $script:prbFilling){ Show-ProblemWhy } }catch{} })
+$prbShow.Add_SelectedIndexChanged({ try{ Show-Problems }catch{ Set-Status $_.Exception.Message 'warn' } })
+$tabs.Add_SelectedIndexChanged({ try{ if($tabs.SelectedTab -eq $problemsTab){ Show-ProblemInfo } }catch{} })
 $updPoll=New-Object Windows.Forms.Timer; $updPoll.Interval=1500
-$updPoll.Add_Tick({ try{ Step-UpdateCheck }catch{ $script:updError=$_.Exception.Message; try{ Show-UpdateInfo }catch{} } })
-$form.Add_FormClosed({ try{ $updPoll.Stop(); Stop-UpdateCheck }catch{} })
+$updPoll.Add_Tick({ try{ Step-UpdateCheck }catch{ $script:updError=$_.Exception.Message; try{ Show-UpdateInfo }catch{} }; try{ Step-ProblemCheck }catch{ $script:prbError=$_.Exception.Message; try{ Show-ProblemInfo }catch{} } })
+$form.Add_FormClosed({ try{ $updPoll.Stop(); Stop-UpdateCheck; Stop-ProblemCheck }catch{} })
 $pkgFilter.Add_TextChanged({ try{ Show-Packages }catch{ Set-Status $_.Exception.Message 'warn' } })
 $pkgEco.Add_SelectedIndexChanged({ try{ Show-Packages }catch{ Set-Status $_.Exception.Message 'warn' } })
 $pkgScope.Add_SelectedIndexChanged({ try{ Show-Packages }catch{ Set-Status $_.Exception.Message 'warn' } })
@@ -3785,11 +3987,12 @@ $timer.Add_Tick({
 })
 $form.Add_FormClosing({param($sender,$eventArgs) if($null -ne $script:task -and -not $script:task.Elevated){$eventArgs.Cancel=$true;Alert 'Something is still running. Wait until it finishes, or click Cancel in the bar at the bottom.'}})
 $form.Add_KeyDown({param($sender,$e) if($e.KeyCode -eq 'F1'){ $e.Handled=$true; try{ Show-ContextHelp }catch{ $script:status.Text=$_.Exception.Message } } elseif($e.Alt -and $e.KeyCode -eq 'Left'){ $e.Handled=$true; $e.SuppressKeyPress=$true; try{ Go-Back }catch{} } })
-Build-Nav @(@{Section='Overview'},'Home',@{Section='Your PC'},'Storage & reports','Find files','Cleanup','Projects','Software','Updates','Packages',@{Section='Tools'},'Scripts','Wi-Fi','Startup',@{Section='Help and settings'},'Help','Settings',@{Section='Advanced';Advanced=$true},'Audit history','Development','Dev tools','System','Activity')
+Build-Nav @(@{Section='Overview'},'Home','Problems',@{Section='Your PC'},'Storage & reports','Find files','Cleanup','Projects','Software','Updates','Packages',@{Section='Tools'},'Scripts','Wi-Fi','Startup',@{Section='Help and settings'},'Help','Settings',@{Section='Advanced';Advanced=$true},'Audit history','Development','Dev tools','System','Activity')
 Apply-AppTheme
 Set-AdvancedMode ([bool]((Get-PccSettings).ShowAdvanced)) $false
 $tabs.SelectedTab=$homeTab; Update-Nav
 $script:navCurrent=$homeTab; Clear-NavHistory; Set-ActivityOrigin $homeTab
+try { $script:prbHidden=@(Read-HiddenProblems); $script:prbCache=Read-ProblemCache; Show-Problems } catch { Set-Status "Problem list unavailable: $($_.Exception.Message)" 'warn' }
 try { $script:updCache=Read-UpdatesCache; Show-Updates } catch { Set-Status "Updates list unavailable: $($_.Exception.Message)" 'warn' }
 try { Refresh-All } catch { Set-Status "Initial refresh failed: $($_.Exception.Message)" 'bad'; Alert $script:status.Text }
 try { Load-Help } catch { Set-Status "Help unavailable: $($_.Exception.Message)" 'warn' }
@@ -3887,10 +4090,24 @@ if($env:PCC_SMOKE_RESULT){
         try{ $script:depTime=Get-Date; $script:depRows=@([pscustomobject]@{Project='p';Needs='Node.js';Detail='d';ProvidedBy='C:\Program Files\nodejs\node.exe';Status='OK'}); $w=Get-UninstallDependencyWarning 'OpenJS.NodeJS.LTS'; Update-AppUses; Refresh-Home; $lines.Add("DEPWARN OK len=$($w.Length) first=$(($w -split "`r`n")[0])") }catch{ $lines.Add("DEPWARN FAIL $($_.Exception.Message)") }
         try{ $fp=[pscustomobject]@{Name='X';Path='C:\Development\ActiveProjects\X';TotalBytes=5MB;SourceBytes=1MB;GeneratedBytes=3MB;GitBytes=1MB;FileCount=9;GitState='Clean';ArchiveInfo='none';Keeps=@('Node.js: stays');Warnings=@('w');Blockers=@()}; $ft=Format-DeletePlan $fp; $lines.Add("DELETEPLAN OK len=$($ft.Length) button=$($deleteProjectBtn.Text)") }catch{ $lines.Add("DELETEPLAN FAIL $($_.Exception.Message)") }
         try{ Fill-Grid $softwareGrid @([pscustomobject]@{Name='Python 3.12.10 Core Interpreter (64-bit)';Version='3.12.10150.0';Location='';Type='Program';UsedBy=''}) @('Name','Version','Location','Type','UsedBy'); $softwareGrid.Rows[0].Selected=$true; $msg=''; try{ Uninstall-SelectedApp }catch{ $msg=$_.Exception.Message }; $lines.Add("UNINSTALLGUARD $(if($msg -like '*only one part*'){'OK'}else{'FAIL: '+$msg}) source=$script:uninstallSource"); Show-Apps }catch{ $lines.Add("UNINSTALLGUARD FAIL $($_.Exception.Message)") }
-        try{ Set-EnvCheckGrid @([pscustomobject]@{Status='Warning';Item='x';Detail='y';Fix='z'}); $lines.Add("ENVCHECK OK rows=$($devToolsGrid.Rows.Count) cols=$($devToolsGrid.Columns.Count)") }catch{ $lines.Add("ENVCHECK FAIL $($_.Exception.Message)") }
         try{ Set-DevStorageGrid @([pscustomobject]@{Name='A'; Kind='Cache'; Bytes=5GB; Files=3; Exists=$true; Status='Measured'; Path='C:\x'},[pscustomobject]@{Name='B'; Kind='WSL'; Bytes=0; Files=0; Exists=$false; Status='Not present'; Path='C:\y'}); $lines.Add("DEVSTORAGE OK rows=$($devToolsGrid.Rows.Count) first=$($devToolsGrid.Rows[0].Cells['Name'].Value) size=$($devToolsGrid.Rows[0].Cells['Size'].Value)"); Refresh-DevTools }catch{ $lines.Add("DEVSTORAGE FAIL $($_.Exception.Message)") }
         try{ $script:pkgCache=@([pscustomobject]@{Ecosystem='Python';Name='requests';Version='2.32.0';Scope='Project';Owner='demo';Location='C:\x'},[pscustomobject]@{Ecosystem='Node';Name='@types/node';Version='20.1.0';Scope='Global';Owner='npm global';Location='C:\y'}); $tabs.SelectedTab=$packagesTab; [Windows.Forms.Application]::DoEvents(); Show-Packages; $pkgFilter.Text='req'; $lines.Add("PACKAGES OK rows=$($pkgGrid.Rows.Count) info=$($pkgInfo.Text)"); $pkgFilter.Text=''; $pkgEco.SelectedItem='Node'; $lines.Add("PACKAGES FILTER rows=$($pkgGrid.Rows.Count)"); $pkgEco.SelectedIndex=0; $script:pkgCache=$null }catch{ $lines.Add("PACKAGES FAIL $($_.Exception.Message)") }
         try{ $tabs.SelectedTab=$settingsTab; $real=[bool](Test-AutoStart $PSScriptRoot); $lines.Add("AUTOSTART OK box=$($script:autoCheck.Checked) windows=$real"); if($script:autoCheck.Checked -ne $real){ $lines.Add('AUTOSTART FAIL box does not match Windows') } }catch{ $lines.Add("AUTOSTART FAIL $($_.Exception.Message)") }
+        # Fix problems page (1.17.0): a fake result; ticks, counts, hiding and the button targets. No check and no fix is started.
+        try{
+            $keepC=$script:prbCache; $keepH=$script:prbHidden
+            $mk={ param($k,$lv,$mo,$op,$ti) [pscustomobject]@{Key=$k;Id=($k -split '\|')[0];Area='A';Level=$lv;Title="T $k";Detail='d';Why='w';Mode=$mo;Action='a';Open=$op;Tick=$ti;Undo=$true} }
+            $script:prbCache=[pscustomobject]@{Time=(Get-Date);Rows=@((& $mk 'a|' 'bad' 'auto' '' $true),(& $mk 'b|x|y' 'warn' 'admin' '' $false),(& $mk 'c|' 'info' 'open' 'update' $false));Checks=@([pscustomobject]@{Id='a';Area='A';Title='T';Mode='auto';Action='a';State='OK';Note=''},[pscustomobject]@{Id='z';Area='A';Title='Z';Mode='auto';Action='a';State='Could not check';Note='n'})}
+            $script:prbHidden=@(); $script:prbTicks=@{}; $tabs.SelectedTab=$problemsTab; $prbShow.SelectedIndex=0; Show-Problems; [Windows.Forms.Application]::DoEvents()
+            $p1=(@(Get-TickedProblemKeys) -join '+'); $prbGrid.Rows[1].Cells['Pick'].Value=$true; $p2=(@(Get-TickedProblemKeys) -join '+'); $p3=$prbFixBtn.Tag.Script.Name; $p4=(Get-PageRecord $problemsTab).Nav.Text.Trim()
+            $p5=(@($prbGrid.Rows | ForEach-Object { [string]$_.Cells['Do'].Value }) -join '/'); $p6=[bool]$prbGrid.Rows[2].Cells['Pick'].ReadOnly; Refresh-Home; $p7=@($script:attentionItems | Where-Object { $_.Action -eq 'Fix' }).Count
+            $script:prbHidden=@('a|'); Show-Problems; $p8=$prbGrid.Rows.Count; $prbShow.SelectedIndex=1; $p9=$prbGrid.Rows.Count; $prbShow.SelectedIndex=2; $p10=$prbGrid.Rows.Count; $prbShow.SelectedIndex=0
+            . "$engine\ProblemCatalog.ps1"; $cat=@(Get-ProblemCatalog); $badOpen=@($cat | Where-Object { $_.Mode -eq 'open' -and -not (Test-ProblemOpenKey $_.Open) } | ForEach-Object { "$($_.Id)=$($_.Open)" })
+            $pe=''; try{ Open-ProblemPage 'install:Evil.App' }catch{ $pe=$_.Exception.Message }
+            $script:prbCache=$keepC; $script:prbHidden=$keepH; $script:prbTicks=@{}; Show-Problems; Refresh-Home
+            $lines.Add("PROBLEMS OK default=$p1 all=$p2 button=[$p3] nav=[$p4] do=$p5 home=$p7 hidden=$p8/$p9 checks=$p10 catalog=$($cat.Count) refused=[$pe]")
+            if($p1 -ne 'a|' -or $p2 -ne 'a|+b|x|y' -or $p3 -ne 'Fix ticked (2)' -or $p4 -ne 'Fix problems  (2)' -or $p5 -ne 'Fix/Fix/Open' -or -not $p6 -or $p7 -ne 1 -or $p8 -ne 2 -or $p9 -ne 1 -or $p10 -ne 2 -or $badOpen.Count -or $pe -notmatch 'Unknown page' -or $script:prbJob){ $lines.Add("PROBLEMS FAIL $($badOpen -join ' ')") }
+        }catch{ $lines.Add("PROBLEMS FAIL $($_.Exception.Message)") }
         # Updates page (1.15.0): a fake list; ticks, counts and ids only. No check and no update is started.
         try{
             $keep=$script:updCache; $mk={ param($id,$kind,$sel,$rec,$note) [pscustomobject]@{Id=$id;Kind=$kind;Name=$id.Substring(4);Where='x';Version='1';Available='2';Note=$note;Selectable=$sel;Recommended=$rec;WingetId='';Unknown=$false;Ecosystem='';Scope='';Owner='';Location='';Folder=''} }

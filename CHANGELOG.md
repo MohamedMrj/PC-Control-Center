@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.17.0 - 16 December 2026 (Fix problems: find and solve with a button)
+
+- **New page: Fix problems** (sidebar, under Overview). It looks for 174 common problems: programs that are not found (PATH), developer settings, disk space and drives, a slow start, Windows services, crashes, security, updates, network, devices and printers, and the desktop. Only what is really wrong on this PC is listed.
+- **A button in every row.** **Fix** (105 of the problems) solves it here. **Open** (the other 69) goes to the right Windows page or page of this app, for problems where only you can decide or where Windows does not let a program change it. Tick several and use **Fix ticked**: one confirmation, and at most one administrator prompt.
+- **Checked before and after.** A problem is looked up again before anything changes, and checked again afterwards. The result says *Fixed* only when the problem is really gone.
+- **Undo a fix** puts back a changed setting, PATH entry or service start type. A setting that was changed again later is left alone.
+- **Hide selected** hides a problem you do not want to solve.
+- **Home** shows how many problems there are, with a Fix button. The check runs once a day while the app is open and takes about 10 seconds. It only looks.
+- **Dev tools, Check environment** now opens this page. Its old list could only describe a solution.
+- **Security stays yours:** the page never turns off or changes antivirus, firewall, SmartScreen or update settings. It opens the Windows page for them. It can fetch new virus definitions and start a scan.
+- **Tests:** 27 new, in `Tests\Problems.Tests.ps1`, with throw-away registry keys and fake services.
+
 ## 1.16.2 - 16 December 2026 (blank Activity page)
 
 - **Fixed: Activity stayed white after an update.** The first result after starting the app was written to the page twice in a row, and the second write arrived before the page had loaded, which left it blank. A write during loading now waits its turn. The operation itself was not affected.

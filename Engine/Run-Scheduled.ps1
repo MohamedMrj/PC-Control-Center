@@ -28,10 +28,9 @@ try {
     $s = Get-PccSettings
     $alerts = @(Get-FreeSpaceAlerts @(Get-DriveSnapshot -LocalOnly:(-not $Full)) $s.AlertFreePercent $s.AlertFreeGB)
     $result.Alerts = $alerts
-    # Refresh the read-only environment and dependency results (feeds Home and Apps). A failure here never fails the storage check.
+    # Refresh the read-only dependency results (feeds Home and Apps). A failure here never fails the storage check.
     try {
         Write-CheckCache 'Dependencies' @(Get-ProjectDependencies -ProjectRoots @((Get-DependencyScanRoots $s $Full).Roots) -DevRoot $s.DevRoot) @{ ExternalIncluded = [bool]($Full -and (Test-ExternalDrive -NoCache)) }
-        Write-CheckCache 'Environment' @(Get-EnvCheck)
     } catch { }
     $result.Outcome = 'Succeeded'
     $result.Message = if ($alerts.Count) { $alerts -join ' ' } else { 'Storage check finished. Free space is fine.' }

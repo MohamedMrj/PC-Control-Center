@@ -18,6 +18,7 @@ The priorities are the owner's. Each item ships with tests, an updated handbook 
 
 | 11 | Find files | **Done in 1.14.0:** instant name search across C: and the external drive (in-memory index, saved to disk, live updates, filters for extension, size, date and folder), optional administrator scan for protected folders. Possible next steps: search inside file contents (would need a much larger index), a right-click menu, several selected rows at once, and folders to leave out |
 | 12 | Updates | **Done in 1.15.0:** automatic check while the app is open, and one tick list for programs, tools and packages. Possible next: a notification while the app is closed (needs a scheduled task) |
+| 13 | Fix problems | **Done in 1.17.0:** 174 checks, each with a Fix or Open button, checked again afterwards, with undo. Possible next: more checks, based on what the owner runs into |
 
 ## Known technical debt
 

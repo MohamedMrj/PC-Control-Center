@@ -1,6 +1,6 @@
 # PC management handbook
 
-Personal reference • Windows 11 • PC Control Center 1.16.2 • 16 December 2026
+Personal reference • Windows 11 • PC Control Center 1.17.0 • 16 December 2026
 
 Your setup is intended to make storage predictable, not to eliminate every Windows-managed file. Use this handbook whenever installing an application, creating a project, reclaiming space, or checking where files went. Keep it on C: so it is available without the external drive. This handbook ships with PC Control Center (`App\Docs\Handbook.md`) and is shown in its **Help** tab; it is updated together with the application, so the button guide always matches the installed version. Press **F1** on any dashboard tab to open the matching section.
 
@@ -9,6 +9,7 @@ Your setup is intended to make storage predictable, not to eliminate every Windo
 | I want to… | Use this first |
 |---|---|
 | Install a desktop application | PC Control Center → Apps → Details → Install |
+| Solve a problem with this PC | PC Control Center → Fix problems → Fix in its row |
 | Find the Winget ID | `winget search "application name"` |
 | Uninstall a desktop application | Apps → App name or ID → Uninstall |
 | Update one application | `winget upgrade --id Git.Git --exact --source winget` (example) |
@@ -82,7 +83,7 @@ Launch it with the desktop shortcut **PC Control Center - Local**. Since 1.4.1 i
 
 ### Finding your way around
 
-The **sidebar** on the left opens each page. It shows the everyday pages by default, in three groups: **Overview** (Home), **Your PC** (Storage, Find files, Clean up, Projects, Apps, Packages), **Tools** (Scripts, Wi-Fi, Startup) and **Help and settings** (Help, Settings). The pages for power users (History, Developer, Dev tools, System and Activity) are hidden until you click **Show advanced pages** at the bottom of the sidebar (or tick the same option in Settings). The choice is remembered. Activity is always reachable from **Show details** in the status bar. Each page shows its title and a one-line explanation at the top, with **Refresh** and **Help (F1)** on the right. **Dark mode** / **Light mode** at the bottom of the sidebar switches the theme. Your choice is remembered.
+The **sidebar** on the left opens each page. It shows the everyday pages by default, in three groups: **Overview** (Home, Fix problems), **Your PC** (Storage, Find files, Clean up, Projects, Apps, Packages), **Tools** (Scripts, Wi-Fi, Startup) and **Help and settings** (Help, Settings). The pages for power users (History, Developer, Dev tools, System and Activity) are hidden until you click **Show advanced pages** at the bottom of the sidebar (or tick the same option in Settings). The choice is remembered. Activity is always reachable from **Show details** in the status bar. Each page shows its title and a one-line explanation at the top, with **Refresh** and **Help (F1)** on the right. **Dark mode** / **Light mode** at the bottom of the sidebar switches the theme. Your choice is remembered.
 
 The **status bar** at the bottom shows what is happening. While an operation runs, it shows a moving progress bar, the latest step (for example *Copied 500 of 2000 files*), **Show details** (opens Activity) and **Cancel**. When it finishes, it shows *Done* (green), *Failed* (red) or *Cancelled*. If something fails while you are on another page, a message asks whether to show the details: failures are never silent.
 
@@ -106,7 +107,7 @@ Home is your dashboard. Nothing on it changes your PC.
 | Drives | Ring charts of used space on C: and D: (grey "Offline" when D: is disconnected: offline never means empty) |
 | Used space over time | Used GB on each drive, one point per storage check |
 | What uses space on C: | The largest top-level folders from the latest storage check. Sizes are file sizes; Windows hard links can make system folders look larger than the disk space they use |
-| Needs your attention | Available updates, low space, an old or missing storage check, an unregistered drive, unsaved Git work, inactive projects, rebuildable dependencies, unfinished archives. Each has a button that takes you to the right page |
+| Needs your attention | Problems that were found (**Fix** opens Fix problems), available updates, low space, an old or missing storage check, an unregistered drive, unsaved Git work, inactive projects, rebuildable dependencies, unfinished archives. Each has a button that takes you to the right page |
 | What would you like to do? | **Check storage now** (quick C: check, about a minute), **Clean up junk files** (finds temporary files and the Recycle Bin, then asks), **See what uses space**, **Manage projects**, **Install or remove apps** |
 
 Run a storage check before and after a major installation or cleanup. A completed check can still list unreadable folders (normal for protected system folders). D: offline is normal.
@@ -114,6 +115,53 @@ Run a storage check before and after a major installation or cleanup. A complete
 **Setup window** (first start, or Settings, **Run setup again**): choose your development folder, an optional external drive letter (it is only used after you register that exact device), light or dark, whether to show advanced pages, and whether to run a first storage check and the automatic weekly check. Nothing is installed.
 
 **Automatic storage check** (Settings page) runs a quick read-only check of C: daily or weekly through Windows Task Scheduler. **Set up...** asks for the frequency, day, time and how thorough: Quick (C: only) or Full (all connected drives, slower). It runs only while you are signed in, keeps your newest checks (the same rules as **Tidy old storage checks**) and shows a notification only if a drive has under 15% or 30 GB free. Home lists the result under **Needs your attention**. **Run check now** tests it, and **Turn off** removes the scheduled task.
+
+### Fix problems
+
+(Sidebar: **Fix problems**.) The app looks for 174 common problems and lists the ones this PC has. Each row has a button that solves it.
+
+| Button | What it does |
+|---|---|
+| **Fix** (in a row) | Solves this problem. A window first shows what was found, what will change and whether you can undo it |
+| **Open**, **Install...**, **Restart...** (in a row) | Goes to the Windows page, program or restart that solves it. Used when only you can decide, or when Windows does not let a program change it |
+| **Fix ticked** | Solves all ticked problems after one confirmation. Windows asks for administrator permission at most once |
+| **Check again** | Looks again now (about 10 seconds) |
+| **Hide selected** | Hides a problem you do not want to solve. Choose **Hidden problems** in the list to bring it back |
+| **Undo a fix...** | Puts an old setting back. A setting that was changed again later is left alone |
+
+**Importance:** *Serious* needs attention soon, *Worth fixing* can cause trouble, and *Good to know* is optional. Select a row to read why it matters. Optional fixes are not ticked for you.
+
+**Results.** Every problem is checked again after the fix:
+
+- *Fixed*: the problem is gone.
+- *Done*: the repair ran, but Windows gives no way to check it here.
+- *Restart needed*: it counts after a restart.
+- *Still there*: the fix ran but did not help.
+- *Failed* or *Refused*: the note says why.
+
+**What it looks for:** choose **Everything that is checked** in the list to see all checks and their results.
+
+| Area | Examples |
+|---|---|
+| Programs not found | Dead, double or missing PATH entries; `npm`, `git`, `code` or `python` not found |
+| Developer settings | Variables that point to a missing folder, long paths, Git settings |
+| Disk space and drives | Full disk, old temporary files, crash dumps, disk errors, dead shortcuts |
+| Slow PC and startup | Startup entries of removed programs, power saver, processor limit |
+| Windows services | A service for sound, printing, Wi-Fi, search or updates that is turned off |
+| Crashes and errors | Blue screens, sudden power loss, programs that keep crashing |
+| Security | Antivirus, firewall or SmartScreen off, old virus definitions, Guest account on |
+| Windows and updates | Failed or paused updates, wrong clock setting, restore points off |
+| Internet and network | Dead proxy, no address, network adapter turned off |
+| Devices, sound and printers | Missing drivers, stuck print queue, paused printer, blocked camera |
+| Desktop, files and apps | Missing icons, hidden file endings, missing Documents folder, blocked Windows tools |
+
+**Good to know**
+
+- The check runs once a day while the app is open. It only looks and never fixes anything by itself.
+- Deleted temporary files do not come back. Only changed settings can be undone.
+- After a PATH fix, close and reopen terminals and VS Code: programs that were already open keep the old PATH.
+- **Python is installed by uv, but plain "python" does not work** is optional. With the uv way of working in this handbook you do not need it: use `uv run`. Fix it if you want `python` to work everywhere; otherwise hide it.
+- Antivirus, firewall and update settings are never changed from here. The button opens the Windows page.
 
 ### Settings
 
@@ -335,7 +383,7 @@ For sign-in entries, **Turn off selected** and **Turn on selected** work like th
 
 **Projects, What projects depend on** (read-only) shows, for each project, what it needs and what provides it: the Python its .venv was built from (uv-managed, global, or Broken if that Python is gone), Node.js and its package manager, uv, .NET, Java, Rust, Go, Docker, Unity editor, Git. **Who uses what** (Dev tools) reverses it: every dependency with the projects that use it. Use it before uninstalling or upgrading a program. It reads project files only and never runs a tool.
 
-**Dev tools, Check environment** (read-only) looks for tools that are installed but cannot be found (for example Python installed by uv, which is deliberately not on PATH), second copies of Python, the Windows Store python shortcut, duplicate or dead PATH entries and folder variables that no longer match the plan. Each row says what to do. It never changes anything.
+**Dev tools, Check environment** opens **Fix problems** and looks again. It finds tools that are installed but cannot be found, second copies of Python, the Windows Store python shortcut, dead or double PATH entries and folder variables that no longer match the plan, and can solve most of them.
 
 **Dev tools → Measure dev storage** (read-only) measures the size of every known development location: active projects, uv/pip/npm/pnpm/NuGet/Gradle caches, uv Python versions, uv tools, global npm packages, VS Code extensions and Hugging Face models, plus the default Windows locations those tools use when not redirected. It also includes WSL distributions, Docker Desktop data and Unity editors when they exist. The result appears as a table, largest first (Refresh tools brings back the tool list). Links are never followed. Missing folders say *Not present* (not zero). Use it to spot data that ended up outside C:\Development. It never deletes anything.
 **Dev tools, Clean dev caches** previews, then cleans, the package caches of uv, npm, pnpm, pip and NuGet using each tool's own official command (`uv cache clean`, `npm cache clean --force`, `pnpm store prune`, `pip cache purge`, `dotnet nuget locals all --clear`). Only tools that are installed and caches of at least 1 MB are offered. The preview opens in a results window with each cache, its size and the exact command, all offered caches ticked: untick the ones to keep and click **Clean selected**. After you confirm the exact commands, the tool does the work; the app never deletes cache files itself and never touches projects. Caches are rebuilt on demand, at the cost of a re-download.

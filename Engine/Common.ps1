@@ -1,6 +1,6 @@
 ﻿# Shared functions, Windows PowerShell 5.1. No changes outside report folders.
 Set-StrictMode -Version 2
-$script:PccVersion = '1.16.2'
+$script:PccVersion = '1.17.0'
 function Get-ManagementRoot { Join-Path $env:LOCALAPPDATA 'SystemManagement' }
 
 # --- Settings -------------------------------------------------------------

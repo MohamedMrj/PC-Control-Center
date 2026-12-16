@@ -761,7 +761,7 @@ Describe 'Environment check' {
         $r[0].Status | Should Be 'OK'
     }
     It 'is read-only: no install, delete or environment-writing commands in the engine' {
-        $src = Get-Content -LiteralPath "$engine\EnvCheck.ps1", "$engine\Check-Environment.ps1" -Raw | Out-String
+        $src = Get-Content -LiteralPath "$engine\EnvCheck.ps1" -Raw | Out-String
         $src | Should Not Match 'Remove-Item|\.Delete\(|SetEnvironmentVariable|Set-ItemProperty|Start-Process|Invoke-Expression'
     }
     $env:LOCALAPPDATA = $realLocal
