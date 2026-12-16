@@ -54,6 +54,10 @@ static class PccLauncher
                 string text = err.Result;
                 int cut = text.IndexOf("#< CLIXML", StringComparison.Ordinal);
                 if (cut >= 0) text = text.Substring(0, cut);
+                // Work PCs: the organisation can forbid scripts. These ids are the same in every display language.
+                string all = err.Result + outp.Result;
+                if (all.IndexOf("PSSecurityException", StringComparison.Ordinal) >= 0 || all.IndexOf("ConstrainedLanguage", StringComparison.Ordinal) >= 0 || all.IndexOf("CannotDefineNewType", StringComparison.Ordinal) >= 0)
+                    text = "This PC does not allow the app's scripts to run. That is usually a rule set by the organisation that manages the PC. Ask its IT department; there is nothing to repair in the app.\n\n" + text;
                 if (text.Length > 1200) text = text.Substring(0, 1200) + "...";
                 MessageBox.Show("PC Control Center stopped unexpectedly (exit code " + p.ExitCode + ").\n\n" + text.Trim() + (log.Length > 0 ? "\n\nFull details: " + log : ""),
                     "PC Control Center", MessageBoxButtons.OK, MessageBoxIcon.Error);

@@ -1,0 +1,16 @@
+{
+  "Format": "pcc-profile-1",
+  "Name": "Developer",
+  "Description": "For people who write code. Shows every page and creates one folder for your projects. You can choose another folder below.",
+  "Order": 2,
+  "UsesProjects": true,
+  "Settings": {
+    "DevRoot": "%SystemDrive%\\Development",
+    "Theme": "Dark",
+    "ShowAdvanced": true,
+    "AutoUpdateCheck": true,
+    "AlertFreePercent": 15,
+    "AlertFreeGB": 50,
+    "InactiveDays": 90
+  }
+}

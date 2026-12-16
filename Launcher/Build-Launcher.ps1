@@ -3,11 +3,16 @@
 # with an icon drawn here. Uses only the .NET Framework compiler that ships
 # with Windows; nothing is downloaded or installed. Re-run after changing
 # Launcher.cs. The .exe is a build output and is not committed to Git.
+# New-SharePackage.ps1 also uses it to build the one-file setup (-Source Setup.cs -Payload payload.zip).
+param([string]$OutFile, [string]$Source, [string]$Payload)
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -ne 'Desktop') { throw 'Run with Windows PowerShell 5.1 (powershell.exe).' }
 Add-Type -AssemblyName System.Drawing
 $app = Split-Path -Parent $PSScriptRoot
-$exe = Join-Path $app 'PC Control Center.exe'
+$exe = if ($OutFile) { $OutFile } else { Join-Path $app 'PC Control Center.exe' }
+if (-not $Source) { $Source = Join-Path $PSScriptRoot 'Launcher.cs' }
+$version = [regex]::Match([IO.File]::ReadAllText((Join-Path $app 'Engine\Common.ps1')), "PccVersion = '([0-9.]+)'").Groups[1].Value
+if (-not $version) { throw 'Version not found in Engine\Common.ps1.' }
 $ico = Join-Path $PSScriptRoot 'app.ico'
 
 # --- Icon: rounded accent tile with a small bar chart ---
@@ -64,9 +69,13 @@ $tmp = Join-Path $env:TEMP ('pcc-launcher-' + [guid]::NewGuid().ToString('N') + 
 $cp = New-Object CodeDom.Compiler.CompilerParameters
 $cp.GenerateExecutable = $true; $cp.OutputAssembly = $tmp
 $cp.CompilerOptions = "/target:winexe /optimize+ /win32icon:`"$ico`""
-[void]$cp.ReferencedAssemblies.AddRange(@('System.dll', 'System.Windows.Forms.dll'))
+[void]$cp.ReferencedAssemblies.AddRange(@('System.dll', 'System.Windows.Forms.dll', 'System.Drawing.dll', 'System.IO.Compression.dll'))
+if ($Payload) { [void]$cp.EmbeddedResources.Add($Payload) }
+# Name and version, shown in the file's Properties and by Windows when it asks whether to run it.
+$info = Join-Path $env:TEMP ('pcc-info-' + [guid]::NewGuid().ToString('N') + '.cs')
+[IO.File]::WriteAllText($info, "using System.Reflection;`r`n[assembly: AssemblyTitle(`"PC Control Center$(if ($Payload) { ' Setup' })`")]`r`n[assembly: AssemblyProduct(`"PC Control Center`")]`r`n[assembly: AssemblyVersion(`"$version.0`")]`r`n[assembly: AssemblyFileVersion(`"$version.0`")]`r`n")
 $provider = New-Object Microsoft.CSharp.CSharpCodeProvider
-$result = $provider.CompileAssemblyFromFile($cp, (Join-Path $PSScriptRoot 'Launcher.cs'))
+$result = $provider.CompileAssemblyFromFile($cp, [string[]]@(@($Source, $info) + @(if ($Payload) { Join-Path $app 'Engine\ShellLink.cs' }))); Remove-Item -LiteralPath $info
 if ($result.Errors.HasErrors) { throw ("Launcher build failed:`n" + (($result.Errors | ForEach-Object { $_.ToString() }) -join "`n")) }
 Move-Item -LiteralPath $tmp -Destination $exe -Force
 Write-Host "Built $exe ($([int]((Get-Item $exe).Length / 1KB)) KB)"

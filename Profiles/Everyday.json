@@ -1,0 +1,14 @@
+{
+  "Format": "pcc-profile-1",
+  "Name": "Everyday use (recommended)",
+  "Description": "For most people. Shows the simple pages only: problems, storage, clean-up, programs, updates and Wi-Fi. Creates no extra folders.",
+  "Order": 1,
+  "UsesProjects": false,
+  "Settings": {
+    "Theme": "Light",
+    "ShowAdvanced": false,
+    "AutoUpdateCheck": true,
+    "AlertFreePercent": 15,
+    "AlertFreeGB": 30
+  }
+}

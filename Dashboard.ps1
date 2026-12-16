@@ -14,6 +14,8 @@ $engine = Join-Path $PSScriptRoot 'Engine'
 . "$engine\Help.ps1"
 . "$engine\Scheduled.ps1"
 . "$engine\Setup.ps1"
+. "$engine\Profiles.ps1"
+. "$engine\Requirements.ps1"
 . "$engine\Duplicates.ps1"
 . "$engine\Packages.ps1"
 . "$engine\Dependencies.ps1"
@@ -45,6 +47,7 @@ function Show-Styled($d) {
     }
     if($d.AcceptButton -is [Windows.Forms.Button]){ $d.AcceptButton.Name='primary' }
     Apply-Theme $d; Set-TitleBarTheme $d
+    $d.Add_Load({ param($s,$e) try{ Set-FormFit $s }catch{} })
     $d.ShowDialog($form)
 }
 # A fresh install has no data folders yet: create them (empty, user-level) instead of failing.
@@ -86,6 +89,8 @@ $form.Font = $font
 $form.BackColor = $bg
 $form.ForeColor = $ink
 $form.AutoScaleMode = 'Dpi'
+# Small laptop screens and high display scaling: never open larger than the screen (1.18.0).
+$form.Add_Load({ param($s,$e) try{ if(-not $env:PCC_SMOKE_RESULT){ Set-FormFit $s } }catch{} })
 function Panel-Flow([string]$direction='LeftToRight') {
     $p = New-Object Windows.Forms.FlowLayoutPanel
     $p.FlowDirection = $direction; $p.WrapContents = $true; $p.AutoSize = $true
@@ -292,6 +297,9 @@ $script:CardInfo=@{
     'Open logs'=@{G=0xE81C;S='Open the folder with the app logs.';C='Opens folder'}
     'Tidy old storage checks'=@{G=0xE74D;S='Remove old storage checks you no longer need. Asks first.';R='Changes'}
     'Run setup again'=@{G=0xE713;S='Open the first-time setup wizard again.'}
+    'Open setup guide'=@{G=0xE897;S='Step-by-step guide for installing and setting up this app.';C='Opens guide'}
+    'Save profile...'=@{G=0xE74E;S='Save your choices to a file, to use on another PC or share.'}
+    'Load profile...'=@{G=0xE8E5;S='Use the choices from a profile file. Asks first.';R='Changes'}
     'Copy AI instructions'=@{G=0xE8C8;S='Copy rules to paste into an AI assistant.'}
     'Set up...'=@{G=0xE916;S='Schedule an automatic read-only storage check.';R='Changes'}
     'Turn off'=@{G=0xE7E8;S='Stop the automatic storage check.';R='Changes'}
@@ -1720,19 +1728,26 @@ $advCard=New-SettingsCard 'Advanced pages' 'History, Developer, Dev tools, Syste
 $script:advCheck=New-Object Windows.Forms.CheckBox; $script:advCheck.Text='Show advanced pages in the sidebar'; $script:advCheck.AutoSize=$true; $script:advCheck.Dock='Top'; $script:advCheck.Padding=New-Object Windows.Forms.Padding(2,6,0,0)
 $script:advCheck.Add_Click({ try{ Set-AdvancedMode $script:advCheck.Checked }catch{ Alert $_.Exception.Message } })
 $advCard.Tag.Body.Controls.Add($script:advCheck)
+$profCard=New-SettingsCard 'Configuration profile' 'Take your choices to another PC, or use a profile someone gave you. Holds only those choices, never your drives or history.' 175
+$profButtons=Panel-Flow; $profButtons.Dock='Top'; $profButtons.Padding=New-Object Windows.Forms.Padding(0)
+[void](Add-ActionCard $profButtons 'Save profile...' { Save-ProfileFile } $false)
+[void](Add-ActionCard $profButtons 'Load profile...' { Load-ProfileFile } $false)
+$profCard.Tag.Body.Controls.Add($profButtons)
 $lookCard=New-SettingsCard 'Appearance' 'Choose a light or dark look. Saved for next time.' 130
 $lookButtons=Panel-Flow; $lookButtons.Dock='Top'; $lookButtons.Padding=New-Object Windows.Forms.Padding(0)
 $lightBtn=Btn $lookButtons 'Light' { Switch-Theme 'Light' } $false; $darkBtn=Btn $lookButtons 'Dark' { Switch-Theme 'Dark' } $false
 $lookCard.Tag.Body.Controls.Add($lookButtons)
-$maintCard=New-SettingsCard 'Maintenance' 'Shortcuts, old storage checks, history import and a self-test of this application.' 300
+$maintCard=New-SettingsCard 'Maintenance' 'Shortcuts, setup, logs and old storage checks.' 365
 $maintButtons=Panel-Flow; $maintButtons.Dock='Top'; $maintButtons.Padding=New-Object Windows.Forms.Padding(0)
 [void](Add-ActionCard $maintButtons 'Create desktop shortcut' { New-Shortcut } $false)
-[void](Add-ActionCard $maintButtons 'Import old D: history' { Start-Task 'Import previous history' ('& '+(Quote-PS (Join-Path $PSScriptRoot 'Import-History.ps1'))) $null '' $false $true })
-[void](Add-ActionCard $maintButtons 'Run self-test' { Start-SelfTest })
+if(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Import-History.ps1')){ [void](Add-ActionCard $maintButtons 'Import old D: history' { Start-Task 'Import previous history' ('& '+(Quote-PS (Join-Path $PSScriptRoot 'Import-History.ps1'))) $null '' $false $true }) }
+# The tests and the history import are only in the development copy, not in what other people install.
+if(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Tests\Run-Tests.ps1')){ [void](Add-ActionCard $maintButtons 'Run self-test' { Start-SelfTest }) }
 [void](Add-ActionCard $maintButtons 'Open logs' { Open-Local (Join-Path $root 'Logs') } $false)
 [void](Add-ActionCard $maintButtons 'Open configuration' { Open-Local (Join-Path $root 'Configuration') } $false)
 [void](Add-ActionCard $maintButtons 'Tidy old storage checks' { Tidy-OldAudits })
 [void](Add-ActionCard $maintButtons 'Run setup again' { Show-SetupWizard $false })
+[void](Add-ActionCard $maintButtons 'Open setup guide' { Open-Local (Join-Path $PSScriptRoot 'Docs\Setup-Guide.html') } $false)
 [void](Add-ActionCard $maintButtons 'Copy AI instructions' { Copy-AiInstructions })
 [void](Add-ActionCard $maintButtons 'Copy environment brief for AI' { Copy-AiEnvironmentBrief } $false)
 $maintCard.Tag.Body.Controls.Add($maintButtons)
@@ -1761,7 +1776,7 @@ $script:updCheck.Add_Click({ try{ $s=Get-PccSettings; $s.AutoUpdateCheck=$script
 $updCard.Tag.Body.Controls.Add($script:updCheck)
 $aboutCard=New-SettingsCard 'About' '' 150
 $aboutText=New-Object Windows.Forms.Label; $aboutText.Dock='Fill'; $aboutText.Name='muted'
-$aboutText.Text="PC Control Center $appVersion. Runs locally: no service, no network listener, and nothing is ever deleted without your confirmation.`r`nApplication: $PSScriptRoot`r`nData: $root (Logs, Archives, Configuration)`r`nThe previous version 1.2.0 remains available in PC-Control-Center-v1.2.0."
+$aboutText.Text="PC Control Center $appVersion. Runs locally: no service, no network listener, and nothing is ever deleted without your confirmation.`r`nApplication: $PSScriptRoot`r`nData: $root (Logs, Archives, Configuration)"
 $aboutCard.Tag.Body.Controls.Add($aboutText)
 $settingsTab.Controls.Add($settingsFlow)
 # Keep the newest 10 storage checks, the first (baseline) and any you named; remove the rest after confirmation.
@@ -1832,34 +1847,132 @@ function Disable-AutoCheck {
 function Start-AutoCheckNow {
     Start-Task 'Automatic check (test run)' ('& '+(Quote-PS (Join-Path $engine 'Run-Scheduled.ps1'))+' -NoNotify') { param($f) Refresh-ScheduleInfo; Refresh-All } '' $true
 }
+# ---- Missing requirements (Engine\Requirements.ps1) ------------------------------
+# Shown before the main window. Nothing is installed until the user clicks; the app opens either way.
+function Show-RequirementsWindow($missing) {
+    $d=New-Object Windows.Forms.Form; $d.Text='PC Control Center needs something'; $d.Font=$font; $d.FormBorderStyle='FixedDialog'; $d.MaximizeBox=$false; $d.MinimizeBox=$false; $d.ShowInTaskbar=$true; $d.StartPosition='CenterScreen'; $d.ClientSize=New-Object Drawing.Size(560,330); $d.Icon=$form.Icon
+    $mk={ param($t,$y,$h,[bool]$bold) $l=New-Object Windows.Forms.Label; $l.Text=$t; $l.Location=New-Object Drawing.Point(22,$y); $l.Size=New-Object Drawing.Size(516,$h); if($bold){ $l.Font=New-Object Drawing.Font('Segoe UI Semibold',12) }; $d.Controls.Add($l); $l }
+    $r=@($missing)[0]
+    [void](& $mk 'This PC is missing one thing' 18 28 $true)
+    [void](& $mk "$($r.Name)`r`n$($r.Why)`r`n`r`n$($r.Source)" 54 112 $false)
+    $info=& $mk 'Install it now? The app opens when it is ready. Without it, all other pages still work.' 172 62 $false
+    $bar=New-Object Windows.Forms.ProgressBar; $bar.Style='Marquee'; $bar.Location=New-Object Drawing.Point(22,238); $bar.Size=New-Object Drawing.Size(516,8); $bar.Visible=$false; $d.Controls.Add($bar)
+    $never=New-Object Windows.Forms.CheckBox; $never.Text='Do not ask again'; $never.Location=New-Object Drawing.Point(24,283); $never.Size=New-Object Drawing.Size(170,24); $d.Controls.Add($never)
+    $ok=New-Object Windows.Forms.Button; $ok.Text='Install and open'; $ok.Location=New-Object Drawing.Point(214,278); $ok.Size=New-Object Drawing.Size(150,34)
+    $no=New-Object Windows.Forms.Button; $no.Text='Open without it'; $no.Location=New-Object Drawing.Point(374,278); $no.Size=New-Object Drawing.Size(164,34); $no.DialogResult='Cancel'
+    $d.Controls.AddRange(@($ok,$no)); $d.AcceptButton=$ok; $d.CancelButton=$no
+    $st=@{ Proc=$null; Log=''; Failed=$false }
+    $tick=New-Object Windows.Forms.Timer; $tick.Interval=400
+    $tick.Add_Tick({ try{
+        $lines=@(if(Test-Path -LiteralPath $st.Log){ Get-Content -LiteralPath $st.Log -Encoding UTF8 })
+        $step=@($lines | Where-Object { $_ -like 'STEP *' }); if($step.Count){ $info.Text=$step[-1].Substring(5)+' This can take several minutes.' }
+        if(-not $st.Proc.HasExited){ return }
+        $tick.Stop(); $bar.Visible=$false
+        if($lines -contains 'DONE' -and (Test-WingetPresent)){ $d.DialogResult='OK'; $d.Close(); return }
+        $why=@($lines | Where-Object { $_ -like 'FAILED *' }); $st.Failed=$true
+        $info.Text="It could not be installed. $(if($why.Count){ $why[-1].Substring(7) })`r`nYou can install App Installer from the Microsoft Store instead."
+        $ok.Text='Open the Store'; $ok.Enabled=$true; $no.Text='Open without it'
+    }catch{} })
+    $ok.Add_Click({ try{
+        if($st.Failed){ Start-Process 'ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1'; return }
+        $st.Log=Join-Path (New-RunFolder (Join-Path $root 'Logs\Dashboard') 'Task') 'Output.txt'
+        $st.Proc=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"'+(Join-Path $engine 'Install-Requirement.ps1')+'"'),'-Id',$r.Id,'-LogFile',('"'+$st.Log+'"')) -WindowStyle Hidden -PassThru
+        $ok.Enabled=$false; $never.Enabled=$false; $bar.Visible=$true; $info.Text='Starting...'; $no.Text='Continue without'; $tick.Start()
+    }catch{ $info.Text="It could not be started. $($_.Exception.Message)"; $ok.Enabled=$true } })
+    Apply-Theme $d; Set-TitleBarTheme $d; $ok.Name='primary'; Set-ButtonRole $ok 'primary'
+    $d.Add_Load({ param($s,$e) try{ Set-FormFit $s }catch{} })
+    if($env:PCC_SMOKE_REQ_SHOT){
+        $shot=New-Object Windows.Forms.Timer; $shot.Interval=700
+        $shot.Add_Tick({ $shot.Stop(); $bmp=New-Object Drawing.Bitmap $d.Width,$d.Height; $d.DrawToBitmap($bmp,(New-Object Drawing.Rectangle(0,0,$d.Width,$d.Height))); $bmp.Save($env:PCC_SMOKE_REQ_SHOT,[Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); $d.Close() }); $shot.Start()
+    }
+    try{
+        [void]$d.ShowDialog()
+        if($never.Checked){ $s=Get-PccSettings; $s.SkipRequirementCheck=$true; Save-PccSettings $s }
+    } finally { $tick.Stop(); $tick.Dispose(); $d.Dispose() }
+}
+# ---- Configuration profiles (Engine\Profiles.ps1) -------------------------------
+function Select-ProfileFile($owner) {
+    $o=New-Object Windows.Forms.OpenFileDialog; $o.Title='Choose a profile file'; $o.Filter='PC Control Center profile (*.json)|*.json'
+    try{ if($o.ShowDialog($owner) -eq 'OK'){ Read-PccProfile $o.FileName } } finally { $o.Dispose() }
+}
+function Save-ProfileFile {
+    $o=New-Object Windows.Forms.SaveFileDialog; $o.Title='Save your choices as a profile'; $o.Filter='PC Control Center profile (*.json)|*.json'; $o.FileName='My PC Control Center profile.json'
+    try{
+        if($o.ShowDialog($form) -ne 'OK'){ return }
+        Save-Json (New-PccProfile (Get-PccSettings) ([IO.Path]::GetFileNameWithoutExtension($o.FileName))) $o.FileName
+        Alert "Profile saved:`r`n$($o.FileName)`r`n`r`nOn another PC, choose it in the first setup window, or in Settings with Load profile."
+    } finally { $o.Dispose() }
+}
+function Load-ProfileFile {
+    $p=Select-ProfileFile $form
+    if(-not $p){ return }
+    $list=@(foreach($k in $p.Settings.Keys){ "  $k = $($p.Settings[$k])" }) -join "`r`n"
+    if(-not (Ask "Use the profile '$($p.Name)'?`r`n`r`nThese settings change:`r`n$list`r`n`r`nEverything else stays as it is. No files are moved.")){ return }
+    $m=Merge-PccProfile (Get-PccSettings) $p
+    Save-PccSettings $m.Settings
+    Sync-SettingsPage $m.Settings
+    Refresh-All
+    Alert "The profile '$($p.Name)' is in use.$(if($m.Note){"`r`n`r`n"+$m.Note})"
+}
+# Show saved settings that were changed outside their own control.
+function Sync-SettingsPage($s) {
+    if([string]$s.Theme -ne $script:ThemeName){ Switch-Theme ([string]$s.Theme) }
+    Set-AdvancedMode ([bool]$s.ShowAdvanced)
+    $script:updCheck.Checked=[bool]$s.AutoUpdateCheck; Show-UpdateInfo; Refresh-ScheduleInfo
+}
 # ---- First-run setup wizard -----------------------------------------------------
 function Show-SetupWizard([bool]$firstRun=$true) {
     $s=Get-PccSettings
-    $d=New-Object Windows.Forms.Form; $d.Text='Welcome to PC Control Center'; $d.Size=New-Object Drawing.Size(640,620); $d.StartPosition='CenterParent'; $d.Font=$font; $d.FormBorderStyle='FixedDialog'; $d.MaximizeBox=$false; $d.MinimizeBox=$false
+    $d=New-Object Windows.Forms.Form; $d.Text='Welcome to PC Control Center'; $d.Size=New-Object Drawing.Size(640,680); $d.StartPosition='CenterParent'; $d.Font=$font; $d.FormBorderStyle='FixedDialog'; $d.MaximizeBox=$false; $d.MinimizeBox=$false
     $y=14
     $addLabel={ param([string]$text,[bool]$bold,[int]$h) $l=New-Object Windows.Forms.Label; $l.Text=$text; $l.Location=New-Object Drawing.Point(20,$script:wy); $l.Size=New-Object Drawing.Size(584,$h); if($bold){ $l.Font=New-Object Drawing.Font('Segoe UI',10,[Drawing.FontStyle]::Bold) }; $d.Controls.Add($l); $script:wy+=$h+4 }
     $script:wy=$y
     & $addLabel 'A few quick choices. You can change all of them later in Settings. Nothing is installed. While it is open, the app looks for new versions of your programs (Settings can turn that off).' $false 44
-    & $addLabel '1. Where do you keep development projects?' $true 22
+    # The profile fills in the choices below it; each of them can still be changed here.
+    & $addLabel '1. Which setup fits you?' $true 22
+    $profiles=New-Object 'System.Collections.Generic.List[object]'; foreach($p in @(Get-PccProfiles)){ $profiles.Add($p) }
+    $prof=New-Object PCC.UiCombo; $prof.DropDownStyle='DropDownList'; $prof.Location=New-Object Drawing.Point(20,$script:wy); $prof.Width=300
+    if(-not $firstRun){ [void]$prof.Items.Add('Keep my current choices') }
+    foreach($p in $profiles){ [void]$prof.Items.Add($p.Name) }
+    $fromFile=New-Object Windows.Forms.Button; $fromFile.Text='Use a profile file...'; $fromFile.Location=New-Object Drawing.Point(330,($script:wy-2)); $fromFile.Size=New-Object Drawing.Size(170,28)
+    $d.Controls.AddRange(@($prof,$fromFile)); $script:wy+=34
+    & $addLabel '' $false 40; $profText=$d.Controls[$d.Controls.Count-1]
+    & $addLabel '2. Where do you keep development projects?' $true 22
     $dev=New-Object PCC.UiTextBox; $dev.Text=[string]$s.DevRoot; $dev.Location=New-Object Drawing.Point(20,$script:wy); $dev.Width=440
     $browse=New-Object Windows.Forms.Button; $browse.Text='Browse...'; $browse.Location=New-Object Drawing.Point(470,($script:wy-2)); $browse.Size=New-Object Drawing.Size(90,28)
     $browse.Add_Click({ $fb=New-Object Windows.Forms.FolderBrowserDialog; if($fb.ShowDialog($d) -eq "OK"){ $dev.Text=$fb.SelectedPath } }.GetNewClosure())
     $d.Controls.AddRange(@($dev,$browse)); $script:wy+=34
-    & $addLabel 'Not a developer? Leave it as it is: the folder is only used if it exists. Project, cache and package reports are based on it.' $false 40
-    & $addLabel '2. Do you use an external drive for archives?' $true 22
+    & $addLabel 'Only for people who write code. A folder is created only if you choose Developer or another folder here.' $false 40
+    & $addLabel '3. Do you use an external drive for archives?' $true 22
     $letters=@(Get-ExternalCandidateLetters)
     $ext=New-Object PCC.UiCombo; $ext.DropDownStyle='DropDownList'; [void]$ext.Items.Add('No external drive (or later)'); foreach($l in $letters){ [void]$ext.Items.Add("${l}:") }; $ext.SelectedIndex=0; $ext.Location=New-Object Drawing.Point(20,$script:wy); $ext.Width=240
     if($letters -contains [string]$s.ExternalDrive.Letter){ $ext.SelectedItem="$($s.ExternalDrive.Letter):" }
     $d.Controls.Add($ext); $script:wy+=34
     & $addLabel 'The drive is used only after you register it (Settings), and only that exact device. Without one, the app works normally.' $false 40
-    & $addLabel '3. Look' $true 22
+    & $addLabel '4. Look' $true 22
     $theme=New-Object PCC.UiCombo; $theme.DropDownStyle='DropDownList'; [void]$theme.Items.AddRange(@('Light','Dark')); $theme.SelectedItem=$(if([string]$s.Theme -eq 'Dark'){'Dark'}else{'Light'}); $theme.Location=New-Object Drawing.Point(20,$script:wy); $theme.Width=140
     $d.Controls.Add($theme); $script:wy+=36
     $adv=New-Object Windows.Forms.CheckBox; $adv.Text='Show advanced pages (developer tools, history, system). Most people leave this off.'; $adv.Checked=[bool]$s.ShowAdvanced; $adv.Location=New-Object Drawing.Point(20,$script:wy); $adv.Size=New-Object Drawing.Size(584,24)
     $d.Controls.Add($adv); $script:wy+=36
-    & $addLabel '4. Optional extras' $true 22
+    & $addLabel '5. Optional extras' $true 22
     $first=New-Object Windows.Forms.CheckBox; $first.Text='Run a first storage check now (read-only, about a minute)'; $first.Checked=$true; $first.Location=New-Object Drawing.Point(20,$script:wy); $first.Size=New-Object Drawing.Size(584,24); $d.Controls.Add($first); $script:wy+=28
-    $auto=New-Object Windows.Forms.CheckBox; $auto.Text='Check my storage automatically every Monday at 12:30 and warn me when space is low'; $auto.Checked=$false; $auto.Location=New-Object Drawing.Point(20,$script:wy); $auto.Size=New-Object Drawing.Size(584,24); $d.Controls.Add($auto); $script:wy+=40
+    $auto=New-Object Windows.Forms.CheckBox; $auto.Text='Check my storage automatically every Monday at 12:30 and warn me when space is low'; $auto.Checked=$false; $auto.Location=New-Object Drawing.Point(20,$script:wy); $auto.Size=New-Object Drawing.Size(584,24); $d.Controls.Add($auto); $script:wy+=28
+    $link=New-Object Windows.Forms.CheckBox; $link.Text='Create desktop shortcut'; $link.Checked=($firstRun -and -not (Find-AppShortcut)); $link.Location=New-Object Drawing.Point(20,$script:wy); $link.Size=New-Object Drawing.Size(584,24); $d.Controls.Add($link); $script:wy+=40
+    $script:wizProfile=$null
+    $pick={
+        $i=$prof.SelectedIndex-$(if($firstRun){0}else{1})
+        $p=$(if($i -ge 0 -and $i -lt $profiles.Count){ $profiles[$i] }else{ $null }); $script:wizProfile=$p
+        $on=$(if($p){ [bool]$p.UsesProjects }else{ $true }); $dev.Enabled=$on; $browse.Enabled=$on
+        $profText.Text=$(if($p){ $p.Description }else{ 'Only what you change below is changed.' })
+        if($p){
+            if($p.Settings.Contains('Theme')){ $theme.SelectedItem=$p.Settings.Theme }
+            if($p.Settings.Contains('ShowAdvanced')){ $adv.Checked=$p.Settings.ShowAdvanced }
+            if($p.Settings.Contains('DevRoot')){ $dr=Expand-ProfilePath $p.Settings.DevRoot; if(-not (Test-DevRootValid $dr)){ $dev.Text=$dr } }
+        }
+    }
+    $prof.Add_SelectedIndexChanged({ try{ & $pick }catch{ Alert $_.Exception.Message } })
+    $fromFile.Add_Click({ try{ $p=Select-ProfileFile $d; if($p){ $profiles.Add($p); [void]$prof.Items.Add($p.Name); $prof.SelectedIndex=$prof.Items.Count-1 } }catch{ Alert $_.Exception.Message } })
+    if($prof.Items.Count){ $prof.SelectedIndex=0 }
     $ok=New-Object Windows.Forms.Button; $ok.Text='Finish'; $ok.Location=New-Object Drawing.Point(410,$script:wy); $ok.Size=New-Object Drawing.Size(90,34)
     $skip=New-Object Windows.Forms.Button; $skip.Text=$(if($firstRun){'Skip for now'}else{'Cancel'}); $skip.DialogResult='Cancel'; $skip.Location=New-Object Drawing.Point(510,$script:wy); $skip.Size=New-Object Drawing.Size(100,34)
     $ok.Add_Click({
@@ -1883,11 +1996,14 @@ function Show-SetupWizard([bool]$firstRun=$true) {
             return
         }
         $letter=if($ext.SelectedIndex -gt 0){ ([string]$ext.SelectedItem).Substring(0,1) } else { '' }
+        $chosen=$script:wizProfile; $before=[string]$s.DevRoot
+        if($chosen){ $s=(Merge-PccProfile $s $chosen).Settings }
         $new=Get-SetupSettings $s $dev.Text.Trim() $letter ([string]$theme.SelectedItem) $adv.Checked
         Save-PccSettings $new
-        New-Item -ItemType Directory -Path $new.ActiveProjectRoots[0] -Force -ErrorAction SilentlyContinue | Out-Null
-        if([string]$theme.SelectedItem -ne $script:ThemeName){ Switch-Theme ([string]$theme.SelectedItem) }
-        Set-AdvancedMode $adv.Checked
+        # A folder is only created for someone who works with projects, or who chose another folder.
+        if(($chosen -and $chosen.UsesProjects) -or (-not $chosen -and ($firstRun -or $new.DevRoot -ne $before))){ New-Item -ItemType Directory -Path $new.ActiveProjectRoots[0] -Force -ErrorAction SilentlyContinue | Out-Null }
+        Sync-SettingsPage $new
+        if($link.Checked){ try{ [void](Set-AppShortcut) }catch{ Alert "The desktop shortcut could not be created: $($_.Exception.Message)" } }
         if($auto.Checked){ try{ Register-StorageSchedule -Frequency 'Weekly' -Day 'Monday' -Time '12:30' -ScriptPath (Join-Path $engine 'Run-Scheduled.ps1') }catch{ Alert "The automatic check could not be set up: $($_.Exception.Message)`r`nYou can try again in Settings." } }
         Refresh-All
         if($letter -and -not $new.ExternalDrive.VolumeGuid){ Alert "To use ${letter}: for archives, open Settings and click 'Register connected drive' while it is plugged in." }
@@ -2225,7 +2341,7 @@ function Refresh-Home {
         $state=if($c.FreeBytes -lt 25GB -or $freeFrac -lt 0.10){'bad'}elseif($c.FreeBytes -lt 60GB -or $freeFrac -lt 0.20){'warn'}else{'good'}
         $cState=$state
         $col=switch($state){'bad'{$script:T.Bad}'warn'{$script:T.Warn}default{$script:T.Accent}}
-        $donuts.Add(@{Fraction=$frac;Center=('{0:P0}' -f $frac);Sub='used';Title='C:  Internal SSD';Detail="$(Format-Size $c.FreeBytes) free of $(Format-Size $c.TotalBytes)";Color=$col})
+        $donuts.Add(@{Fraction=$frac;Center=('{0:P0}' -f $frac);Sub='used';Title='C:  Windows drive';Detail="$(Format-Size $c.FreeBytes) free of $(Format-Size $c.TotalBytes)";Color=$col})
         $msg=switch($state){'bad'{'Very low: free up space before installing anything big'}'warn'{'Getting low: time for a clean-up'}default{"Healthy  -  $('{0:P0}' -f $frac) used"}}
         Set-Kpi $kpiFree (Format-Size $c.FreeBytes) $msg $state
     }
@@ -2684,6 +2800,8 @@ function Start-ElevatedTask([string]$label,[string]$innerCommand,[scriptblock]$r
     $innerCommand=$innerCommand.Replace('__TASK_FOLDER__',(Quote-PS $dir))
     # -Width 512: like the background worker, so long lines and tables are not cut into pieces (see Engine\Worker.ps1).
     $command='$ErrorActionPreference=''Stop''; try { '+$innerCommand+' *>&1 | Out-File -LiteralPath '+(Quote-PS $out)+' -Encoding UTF8 -Width 512; Set-Content -LiteralPath '+(Quote-PS $mk)+' -Value OK } catch { ($_ | Out-String -Width 512) | Out-File -LiteralPath '+(Quote-PS $out)+' -Append -Encoding UTF8 -Width 512; Set-Content -LiteralPath '+(Quote-PS $mk)+' -Value FAIL }'
+    # With a standard account, Windows runs this as the administrator whose password was typed: keep using this user's data folder.
+    $command='$env:LOCALAPPDATA='+(Quote-PS $env:LOCALAPPDATA)+'; '+$command
     $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
     try{ $proc=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-EncodedCommand',$encoded) -Verb RunAs -PassThru }
     catch{ Alert 'Windows did not grant administrator rights, so nothing was run.'; return $false }
@@ -2831,7 +2949,7 @@ function New-ProjectFolder {
     $d=New-Object Windows.Forms.Form; $d.Text='New local project folder'; $d.Size=New-Object Drawing.Size(580,160); $d.StartPosition='CenterParent'
     $p=Panel-Flow; $p.Dock='Fill'; $d.Controls.Add($p); $p.Controls.Add((Text-Label 'Folder name'))
     $name=Box-Input $p 220; $ok=New-Object Windows.Forms.Button; $ok.Text='Create'; $ok.DialogResult='OK'; $p.Controls.Add($ok); $d.AcceptButton=$ok
-    try { if((Show-Styled $d) -ne 'OK'){return}; $n=$name.Text.Trim(); if($n -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$'){throw 'Use 1-80 letters, numbers, underscores or hyphens.'}; $target=Join-Path 'C:\Development\ActiveProjects' $n; New-Item -ItemType Directory -Path 'C:\Development\ActiveProjects' -Force | Out-Null; New-Item -ItemType Directory -Path $target -ErrorAction Stop | Out-Null; Refresh-Projects } finally {$d.Dispose()}
+    try { if((Show-Styled $d) -ne 'OK'){return}; $n=$name.Text.Trim(); if($n -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$'){throw 'Use 1-80 letters, numbers, underscores or hyphens.'}; $base=[string]@((Get-PccSettings).ActiveProjectRoots)[0]; $target=Join-Path $base $n; New-Item -ItemType Directory -Path $base -Force | Out-Null; New-Item -ItemType Directory -Path $target -ErrorAction Stop | Out-Null; Refresh-Projects } finally {$d.Dispose()}
 }
 function Restore-ProjectDependencies {
     $p=(Selected-Project).Path
@@ -3860,7 +3978,7 @@ function Register-ExternalDrive {
     $id=Get-VolumeIdentity $letter
     if($null -eq $id){throw "No volume is mounted as ${letter}: right now. Connect the external drive first."}
     $known=if($s.ExternalDrive.VolumeGuid){"Currently registered: volume {$($s.ExternalDrive.VolumeGuid)}, serial $($s.ExternalDrive.SerialNumber)."}else{'No drive is registered yet (the label/size rule is used).'}
-    $msg="Register this volume as your external archive drive?`r`n`r`n${letter}:  label '$($id.Label)', $($id.FileSystem), $([math]::Round($id.TotalBytes/1GB)) GiB`r`nVolume {$($id.VolumeGuid)}, serial $($id.SerialNumber)`r`n`r`n$known`r`n`r`nAfter registering, any other device that receives ${letter}: is treated as offline. Only confirm if this is your Seagate drive."
+    $msg="Register this volume as your external archive drive?`r`n`r`n${letter}:  label '$($id.Label)', $($id.FileSystem), $([math]::Round($id.TotalBytes/1GB)) GiB`r`nVolume {$($id.VolumeGuid)}, serial $($id.SerialNumber)`r`n`r`n$known`r`n`r`nAfter registering, any other device that receives ${letter}: is treated as offline. Only confirm if this is the drive you want to use for archives."
     if(-not (Ask $msg)){return}
     $s.ExternalDrive.VolumeGuid=$id.VolumeGuid; $s.ExternalDrive.SerialNumber=$id.SerialNumber; $s.ExternalDrive.Label=$id.Label
     Save-PccSettings $s
@@ -3870,25 +3988,35 @@ function Register-ExternalDrive {
 }
 # Desktop shortcut to the windowless launcher (no console window). An existing
 # PC Control Center shortcut (any name, any version) is updated in place.
-function New-Shortcut {
+function Initialize-ShellLink { if(-not ('PCC.ShellLink' -as [type])){ Add-Type -Path (Join-Path $engine 'ShellLink.cs') } }
+function Find-AppShortcut {
+    Initialize-ShellLink
     $desktop=[Environment]::GetFolderPath('DesktopDirectory')
-    $shell=New-Object -ComObject WScript.Shell
-    $launcher=Join-Path $PSScriptRoot 'PC Control Center.exe'
-    $existing=@(Get-ChildItem -LiteralPath $desktop -Filter '*.lnk' -ErrorAction SilentlyContinue | Where-Object {
-        $l=$shell.CreateShortcut($_.FullName); ($l.TargetPath -like '*PC Control Center.exe') -or ($l.Arguments -match 'SystemManagement\\.*Dashboard\.ps1')
-    })
-    $path=if($existing.Count){$existing[0].FullName}else{Join-Path $desktop 'PC Control Center.lnk'}
-    if(-not (Ask "$(if($existing.Count){'Update'}else{'Create'}) the desktop shortcut so it opens this version ($appVersion)?`r`n`r`n$path")){return}
-    $shortcut=$shell.CreateShortcut($path)
-    if(Test-Path -LiteralPath $launcher){
-        $shortcut.TargetPath=$launcher; $shortcut.Arguments=''; $shortcut.IconLocation="$launcher,0"
-    } else {
-        # Fallback when the launcher has not been built (Launcher\Build-Launcher.ps1): a console may flash briefly.
-        $shortcut.TargetPath=Join-Path $PSHOME 'powershell.exe'
-        $shortcut.Arguments='-NoLogo -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+(Join-Path $PSScriptRoot 'Dashboard.ps1')+'"'
+    foreach($f in @(Get-ChildItem -LiteralPath $desktop -Filter '*.lnk' -ErrorAction SilentlyContinue)){
+        try{ if(([PCC.ShellLink]::Target($f.FullName) -like '*\PC Control Center.exe') -or ([PCC.ShellLink]::Arguments($f.FullName) -match 'SystemManagement\\.*Dashboard\.ps1')){ return $f.FullName } }catch{}
     }
-    $shortcut.WorkingDirectory=$PSScriptRoot; $shortcut.Description='PC Control Center - storage, projects and software management'; $shortcut.Save()
-    Alert "Desktop shortcut ready: $(Split-Path -Leaf $path). The external drive is optional."
+}
+function New-Shortcut {
+    $old=Find-AppShortcut
+    $path=if($old){$old}else{Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'PC Control Center.lnk'}
+    if(-not (Ask "$(if($old){'Update'}else{'Create'}) the desktop shortcut so it opens this version ($appVersion)?`r`n`r`n$path")){return}
+    $path=Set-AppShortcut
+    Alert "Desktop shortcut ready: $(Split-Path -Leaf $path)."
+}
+# Creates or updates the shortcut and returns its path. The caller has the user's consent.
+function Set-AppShortcut {
+    $path=Find-AppShortcut
+    if(-not $path){ $path=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'PC Control Center.lnk' }
+    $launcher=Join-Path $PSScriptRoot 'PC Control Center.exe'
+    $target=$launcher; $arg=''; $icon=$launcher
+    if(-not (Test-Path -LiteralPath $launcher)){
+        # The launcher has not been built (Launcher\Build-Launcher.ps1): a console may flash briefly.
+        $target=Join-Path $PSHOME 'powershell.exe'; $icon=Join-Path $PSScriptRoot 'Launcher\app.ico'
+        $arg='-NoLogo -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+(Join-Path $PSScriptRoot 'Dashboard.ps1')+'"'
+    }
+    Initialize-ShellLink
+    [PCC.ShellLink]::Create($path,$target,$arg,$PSScriptRoot,$icon,'PC Control Center - storage, projects and software management')
+    $path
 }
 # Wire events only after controls and functions exist.
 $updGrid.Add_CurrentCellDirtyStateChanged({ param($s,$e) if($s.IsCurrentCellDirty){ [void]$s.CommitEdit('CurrentCellChange') } })
@@ -4006,6 +4134,10 @@ if($script:status.Text -eq 'Ready'){ Set-Status "Ready. Everything here is read-
 Invoke-AutoTidy $true
 $timer.Start()
 if(-not $env:PCC_SMOKE_RESULT){ $updPoll.Start() }
+# Something the app needs is missing on this PC: say so and offer to install it, then open the app.
+if(-not $env:PCC_SMOKE_RESULT -and -not $Minimized -and -not [bool](Get-PccSettings).SkipRequirementCheck){
+    try{ $missing=@(Get-MissingRequirements); if($missing.Count){ Initialize-Workspace; Show-RequirementsWindow $missing } }catch{ Set-Status "Requirement check: $($_.Exception.Message)" 'warn' }
+}
 # Not during the first setup: its window needs to be seen.
 if($Minimized -and -not (Test-FirstRunNeeded (Get-PccSettingsPath))){ $form.WindowState='Minimized' }
 # Automated UI smoke test (Tests\Smoke-Dashboard.ps1): exercises read-only
@@ -4240,6 +4372,7 @@ if($env:PCC_SMOKE_RESULT){
             foreach($fn in @('Show-DuplicateOptions','Show-ScheduleDialog','(Show-KeepRuleDialog @("C:\Users"))','(Show-ResultViewer ''Smoke text result'' ("line one"+[char]13+[char]10+"line two") '''' ''SUCCEEDED'')','(Show-ResultViewer ''Smoke html report'' ''text'' $script:smokeHtml '''')')){ try{ if($fn -like 'Show-*'){ [void](& $fn) } else { [void](Invoke-Expression $fn) }; $lines.Add("DIALOG OK $fn") }catch{ $lines.Add("DIALOG FAIL $fn $($_.Exception.Message)") } }
             $script:dlgTimer.Stop()
         }
+        if($env:PCC_SMOKE_REQ_SHOT){ try{ Show-RequirementsWindow @(Get-MissingRequirements { $false }); $lines.Add("REQUIREMENTS OK shot=$(Test-Path -LiteralPath $env:PCC_SMOKE_REQ_SHOT)") }catch{ $lines.Add("REQUIREMENTS FAIL $($_.Exception.Message)") } }
         if($env:PCC_SMOKE_WIZARD_SHOT){ try{ Show-SetupWizard $false; $lines.Add("WIZARD OK shot=$(Test-Path -LiteralPath $env:PCC_SMOKE_WIZARD_SHOT)") }catch{ $lines.Add("WIZARD FAIL $($_.Exception.Message)") } }
         $lines.Add("STATUS $($script:status.Text)")
         [IO.File]::WriteAllLines($env:PCC_SMOKE_RESULT,$lines)

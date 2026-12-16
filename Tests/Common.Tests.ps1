@@ -37,8 +37,8 @@ Describe 'External drive identity' {
     $realLocal = $env:LOCALAPPDATA
     $env:LOCALAPPDATA = Join-Path $TestDrive 'Local'
     . "$engine\Common.ps1"
-    $registered = @{ Label='Seagate'; VolumeGuid='972e3d53-ca27-4790-8854-d8818aeb1a45'; SerialNumber=102401381 }
-    $id = [pscustomobject]@{ VolumeGuid='972e3d53-ca27-4790-8854-d8818aeb1a45'; SerialNumber=102401381; Label='Seagate'; FileSystem='NTFS'; TotalBytes=2000382062592 }
+    $registered = @{ Label='Backup'; VolumeGuid='11111111-2222-3333-4444-555555555555'; SerialNumber=123456789 }
+    $id = [pscustomobject]@{ VolumeGuid='11111111-2222-3333-4444-555555555555'; SerialNumber=123456789; Label='Backup'; FileSystem='NTFS'; TotalBytes=2000382062592 }
     It 'accepts the registered volume' { Test-ExternalIdentity $id $registered | Should Be $true }
     It 'rejects another device with the same label and size (different GUID)' {
         $other = $id.PSObject.Copy(); $other.VolumeGuid = '00000000-0000-0000-0000-000000000000'
@@ -50,9 +50,9 @@ Describe 'External drive identity' {
     }
     It 'treats a missing volume as offline, not as empty' { Test-ExternalIdentity $null $registered | Should Be $false }
     It 'uses the legacy label+size rule only while unregistered' {
-        Test-ExternalIdentity $id @{ Label='Seagate'; VolumeGuid=''; SerialNumber=0 } | Should Be $true
+        Test-ExternalIdentity $id @{ Label='Backup'; VolumeGuid=''; SerialNumber=0 } | Should Be $true
         $small = $id.PSObject.Copy(); $small.TotalBytes = 500GB
-        Test-ExternalIdentity $small @{ Label='Seagate'; VolumeGuid=''; SerialNumber=0 } | Should Be $false
+        Test-ExternalIdentity $small @{ Label='Backup'; VolumeGuid=''; SerialNumber=0 } | Should Be $false
     }
     It 'reads C: identity quickly through Win32' {
         $c = Get-VolumeIdentity 'C'

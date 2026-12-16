@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC Control Center: setup guide</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--ink:#1a2233;--muted:#566079;--line:#dfe3ee;--accent:#2554d6;--soft:#e9effe}
+@media (prefers-color-scheme:dark){:root{--bg:#12161f;--card:#1b2130;--ink:#e8ecf5;--muted:#a3adc2;--line:#2c3447;--accent:#7fa5ff;--soft:#22304f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Segoe UI",system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:44px 20px 70px}
+h1{font-size:32px;line-height:1.2;margin:0 0 10px}
+h2{font-size:22px;margin:44px 0 12px}
+h3{font-size:18px;margin:0 0 4px}
+p{margin:0 0 12px}
+.lead{color:var(--muted);font-size:18px}
+.box,ol.steps>li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:0 0 14px}
+ol.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+ol.steps>li{counter-increment:s;padding-left:66px;position:relative}
+ol.steps>li:before{content:counter(s);position:absolute;left:18px;top:18px;width:32px;height:32px;line-height:32px;border-radius:50%;background:var(--accent);color:var(--bg);text-align:center;font-weight:600}
+li p:last-child,.box p:last-child{margin-bottom:0}
+.note{background:var(--soft);border-radius:8px;padding:10px 14px;margin:10px 0 0}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600}
+code{font-family:Consolas,monospace;font-size:.92em;overflow-wrap:anywhere}
+ul{margin:0 0 12px;padding-left:22px}
+@media print{body{background:#fff;color:#000}.box,ol.steps>li{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<h1>Set up PC Control Center</h1>
+<p class="lead">PC Control Center shows what is using your storage, finds common problems, and keeps your programs up to date. Setting it up takes a few minutes.</p>
+
+<h2>Before you start</h2>
+<div class="box">
+<ul>
+<li>You need <b>Windows 11</b>, or <b>Windows 10</b> version 1809 or newer.</li>
+<li>You do <b>not</b> need administrator rights to install it.</li>
+<li>If your PC is missing something the app uses, the app tells you and offers to install it.</li>
+<li>On a work or school PC, ask your IT department first. Such PCs often block apps like this one.</li>
+</ul>
+</div>
+
+<h2>Install</h2>
+<ol class="steps">
+<li><h3>Open the setup file</h3>
+<p>Double-click <b>PC-Control-Center-Setup</b>.</p>
+<div class="note"><p><b>Does Windows say &ldquo;Windows protected your PC&rdquo;?</b> The app has no paid publisher certificate, so Windows does not know it. If you got the file directly from someone you trust, click <b>More info</b>, then <b>Run anyway</b>. If you are not sure where the file came from, do not run it.</p></div></li>
+<li><h3>Click Install</h3>
+<p>Leave <b>Create desktop shortcut</b> ticked to get an icon on your desktop. The app opens by itself when it is ready.</p></li>
+<li><h3>Install what is missing, if asked</h3>
+<p>Most PCs skip this step. If Microsoft's <b>App Installer</b> is missing, a window tells you. Click <b>Install and open</b> and wait: it is a large download from Microsoft. You can also click <b>Open without it</b>. Then everything works except installing and updating programs.</p></li>
+<li><h3>Choose the setup that fits you</h3>
+<p>A welcome window opens. Pick one profile at the top:</p>
+<div class="wrap"><table>
+<tr><th>Profile</th><th>Choose it if</th></tr>
+<tr><td><b>Everyday use</b></td><td>You use the PC for browsing, school, work or games. Choose this if you are unsure.</td></tr>
+<tr><td><b>Small laptop</b></td><td>Your PC has little storage (64 to 256 GB).</td></tr>
+<tr><td><b>Developer</b></td><td>You write code and want to see every page.</td></tr>
+</table></div>
+<p style="margin-top:12px">Did someone give you a profile file? Click <b>Use a profile file...</b> and select it.</p></li>
+<li><h3>Click Finish</h3>
+<p>You can leave the other questions as they are. The first storage check starts and usually takes a minute or a few. It only looks: nothing is changed or deleted.</p></li>
+</ol>
+
+<h2>Your first five minutes</h2>
+<div class="wrap box"><table>
+<tr><th>Open this page</th><th>To do this</th></tr>
+<tr><td><b>Home</b></td><td>See at a glance how your PC is doing.</td></tr>
+<tr><td><b>Fix problems</b></td><td>See what is wrong. Each row has a button that fixes it or opens the right Windows page.</td></tr>
+<tr><td><b>Storage</b></td><td>See which folders are largest. Double-click a folder to look inside.</td></tr>
+<tr><td><b>Clean up</b></td><td>Free space. You see a list first and choose what goes.</td></tr>
+<tr><td><b>Updates</b></td><td>Update several programs at once.</td></tr>
+</table></div>
+<p>Press <b>F1</b> on any page for help about that page.</p>
+
+<h2>Good to know</h2>
+<div class="box">
+<ul>
+<li><b>It asks first.</b> The app does not delete your files or change Windows until you confirm.</li>
+<li><b>Windows may ask for permission.</b> A few actions need an administrator. Windows then shows its own question. Click No if you did not start anything.</li>
+<li><b>Your reports stay on your PC.</b> There is no account. To look for updates, the app asks Microsoft's program catalogue (winget) and, if you write code, PyPI and npm. You can turn this off in Settings.</li>
+</ul>
+</div>
+
+<h2>Change, move or share your setup</h2>
+<ul>
+<li><b>Desktop icon missing?</b> Settings, then <b>Create desktop shortcut</b>.</li>
+<li><b>Change your choices:</b> Settings, then <b>Run setup again</b>.</li>
+<li><b>Use the same choices on another PC:</b> Settings, then <b>Save profile...</b>. Copy the file to the other PC and choose it there in the welcome window, or with <b>Load profile...</b> in Settings.</li>
+<li><b>Update the app:</b> close it, then open the newer setup file. Your settings and reports are kept.</li>
+<li><b>Remove the app:</b> Windows Settings, Apps, Installed apps, <b>PC Control Center</b>, Uninstall.</li>
+</ul>
+
+<h2>If something does not work</h2>
+<div class="wrap box"><table>
+<tr><th>What you see</th><th>What to do</th></tr>
+<tr><td>There is no &ldquo;Run anyway&rdquo;, or Windows says Smart App Control blocked the app</td><td>Windows does not allow apps without a certificate on this PC. Do not turn Smart App Control off just for this app: it protects the whole PC, and turning it on again can be difficult.</td></tr>
+<tr><td>The antivirus removes or blocks the file</td><td>Ask the person who gave you the file for a fresh copy. Do not switch your antivirus off.</td></tr>
+<tr><td>&ldquo;PC Control Center is still open&rdquo;</td><td>Close the app, also on the taskbar, and run the setup again.</td></tr>
+<tr><td>&ldquo;This PC does not allow the app's scripts to run&rdquo;</td><td>A rule from your workplace or school blocks it. Ask the IT department.</td></tr>
+<tr><td>App Installer could not be installed</td><td>Open the Microsoft Store, search for <b>App Installer</b>, and install it there. Then start the app again.</td></tr>
+<tr><td>The Wi-Fi page shows few details</td><td>Turn on Location in Windows Settings, Privacy and security, Location. Windows hides Wi-Fi details without it.</td></tr>
+<tr><td>The app closes or shows an error</td><td>Open the folder <code>%LOCALAPPDATA%\SystemManagement\Logs\Dashboard</code> and send <b>Launcher-last-error.txt</b> to the person who gave you the app. Read it first: it can contain your Windows user name.</td></tr>
+</table></div>
+</main>
+</body>
+</html>

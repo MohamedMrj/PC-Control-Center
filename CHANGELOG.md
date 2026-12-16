@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.18.0 - 16 December 2026 (ready to share with other people)
+
+- **One setup file.** `New-SharePackage.ps1` now builds `PC-Control-Center-Setup-<version>.exe` (installs, updates and removes the app for the current user, without administrator rights), a portable zip and the setup guide. It packs a fixed list of files and stops if it finds this PC's user name, computer name or registered drive in them. Setup never replaces or removes a Git copy.
+- **Missing requirements.** If App Installer (winget) is missing at start-up, a window says so and offers to install it: from Windows itself if it is already there, otherwise from Microsoft, after checking Microsoft's signature. Then the app opens. **Open without it** is always possible.
+- **Configuration profiles:** Everyday use, Small laptop and Developer in the welcome window. Settings, **Save profile...** and **Load profile...** take your own choices to another PC.
+- **Setup guide for new users** (`Docs\Setup-Guide.html`; Settings, **Open setup guide**) and a handbook section **Set up on a new PC**.
+- **Create desktop shortcut** is now also in the setup program and the welcome window. Shortcuts work for user names with letters outside the PC's own code page.
+- **Fixed for other PCs:** New local folder always used C:\Development instead of the chosen folder; windows could open larger than a small laptop screen; administrator tasks wrote to the wrong user's folder when a standard user entered another account's password; Wi-Fi details were empty in display languages other than English and Swedish, and an unrecognised security type was called safe.
+- **Owner-specific text removed** from the handbook, messages and tests. History import and the self-test only show in the development copy.
+- **Work PCs:** if the organisation blocks scripts, the start-up error now says so.
+
 ## 1.17.1 - 16 December 2026 (error window after a fix)
 
 - **Fixed: "DataGridView Default Error Dialog" after solving a problem.** The fix itself had worked. The list was filled again, and a tick box was replaced while it was in use. Rows without a tick box now keep the real one and only draw it empty.

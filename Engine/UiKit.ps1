@@ -301,6 +301,27 @@ function New-BadgeBitmap([int]$Code,[Drawing.Color]$Color,[int]$Size=40,[bool]$R
     $bmp
 }
 
+# The part of a window that fits on its screen (pure, unit-tested).
+function Get-FittedBounds([Drawing.Rectangle]$Window, [Drawing.Rectangle]$Area) {
+    $w = [Math]::Min($Window.Width, $Area.Width); $h = [Math]::Min($Window.Height, $Area.Height)
+    $x = [Math]::Max($Area.Left, [Math]::Min($Window.Left, $Area.Right - $w)); $y = [Math]::Max($Area.Top, [Math]::Min($Window.Top, $Area.Bottom - $h))
+    New-Object Drawing.Rectangle($x, $y, $w, $h)
+}
+# Small laptop screens and high display scaling: keep the whole window reachable. A dialog with a fixed
+# layout that had to become lower gets a scroll bar, so its buttons can always be reached.
+function Set-FormFit($Form, $Area = $null) {
+    if ($Form.WindowState -ne 'Normal') { return }
+    if ($null -eq $Area) { $Area = [Windows.Forms.Screen]::FromControl($Form).WorkingArea }
+    $now = $Form.Bounds; $fit = Get-FittedBounds $now $Area
+    if ($fit -eq $now) { return }
+    if ($fit.Height -lt $now.Height -and [string]$Form.FormBorderStyle -eq 'FixedDialog') {
+        $Form.AutoScroll = $true
+        $fit = Get-FittedBounds (New-Object Drawing.Rectangle($fit.X, $fit.Y, ($now.Width + [Windows.Forms.SystemInformation]::VerticalScrollBarWidth), $fit.Height)) $Area
+    }
+    $m = $Form.MinimumSize
+    $Form.MinimumSize = New-Object Drawing.Size([Math]::Min($m.Width, $fit.Width), [Math]::Min($m.Height, $fit.Height))
+    $Form.Bounds = $fit
+}
 # Match the window caption to the theme (Windows 11 DWM; silently ignored elsewhere).
 function Set-TitleBarTheme($Form) {
     try {

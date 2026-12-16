@@ -1,0 +1,14 @@
+{
+  "Format": "pcc-profile-1",
+  "Name": "Small laptop (little storage)",
+  "Description": "For PCs with a 64 to 256 GB drive. Same simple pages as everyday use, with space warnings that suit a small drive.",
+  "Order": 3,
+  "UsesProjects": false,
+  "Settings": {
+    "Theme": "Light",
+    "ShowAdvanced": false,
+    "AutoUpdateCheck": true,
+    "AlertFreePercent": 10,
+    "AlertFreeGB": 10
+  }
+}

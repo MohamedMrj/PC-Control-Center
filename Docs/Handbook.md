@@ -1,8 +1,10 @@
 # PC management handbook
 
-Personal reference • Windows 11 • PC Control Center 1.17.1 • 16 December 2026
+Windows 10 and 11 • PC Control Center 1.18.0 • 16 December 2026
 
-Your setup is intended to make storage predictable, not to eliminate every Windows-managed file. Use this handbook whenever installing an application, creating a project, reclaiming space, or checking where files went. Keep it on C: so it is available without the external drive. This handbook ships with PC Control Center (`App\Docs\Handbook.md`) and is shown in its **Help** tab; it is updated together with the application, so the button guide always matches the installed version. Press **F1** on any dashboard tab to open the matching section.
+New here? Start with **Set up on a new PC** (section 03), or open the step-by-step guide: Settings → **Open setup guide**. The sections about development (05 to 09) are only for people who write code.
+
+This way of working is intended to make storage predictable, not to eliminate every Windows-managed file. Use this handbook whenever installing an application, creating a project, reclaiming space, or checking where files went. This handbook ships with PC Control Center (`App\Docs\Handbook.md`) and is shown in its **Help** tab; it is updated together with the application, so the button guide always matches the installed version. Press **F1** on any dashboard tab to open the matching section.
 
 ## 01 · Quick reference — what should I use?
 
@@ -32,7 +34,7 @@ Commands below are for PowerShell 5.1 or 7 unless otherwise specified. Copy only
 
 ## 02 · Your storage map
 
-Your internal 1 TB Crucial NVMe SSD has about 930.52 GiB of usable space. Your 2 TB Seagate USB drive has about 1,863 GiB. Both reported Healthy during setup; that is not a full diagnostic. The first audit measured 59.03 GiB used on C: and 132.28 GiB on D:. Those are historical values, not today's free space. Use the dashboard for current measurements.
+The **Home** page shows how large your drives are and how much is free. The table shows where things go when you follow this handbook. If you chose another development folder during setup, read that folder wherever it says `C:\Development`. An external drive is optional; `D:` stands for the letter you registered.
 
 | Path | Purpose |
 |---|---|
@@ -49,16 +51,15 @@ Your internal 1 TB Crucial NVMe SSD has about 930.52 GiB of usable space. Your 2
 | `C:\Development\Environments\npm-global` | Global npm packages and launchers |
 | `C:\Development\AIModels\HuggingFace` | Hugging Face model/cache home when used |
 | `C:\Software\Portable` | Portable management utilities |
-| `C:\Downloads\Temporary` | Brave download staging if configured |
+| `C:\Downloads\Temporary` | Browser download staging if configured |
 | `C:\Downloads\Installers`, `Archives`, `Documents` | Organized downloads |
 | `C:\Games` or default Steam library | Games; check Steam Settings → Storage for the actual location |
 | `%LOCALAPPDATA%\SystemManagement` | Dashboard, configuration, reports and logs |
 | `D:\Development\ArchivedProjects` | Optional inactive projects |
 | `D:\Development\Datasets`, `Assets`, `AIModels` | Optional bulk data |
 | `D:\Personal`, `D:\Backups` | Personal storage and backup copies |
-| `D:\SystemManagement` | Old dashboard and historical data; retain until verified |
 
-D: is optional. Do not place new active runtimes, caches, virtual machines, or the working dashboard there. Close applications using D: and wait for copies/audits to finish before safely ejecting. Never assume a different device assigned D: is your Seagate.
+D: is optional. Do not place new active runtimes, caches, virtual machines, or the working dashboard there. Close applications using D: and wait for copies/audits to finish before safely ejecting. Never assume that another device with the same letter is your external drive.
 
 AppData, ProgramData, Windows Installer, DriverStore and other Windows-managed paths still exist. They are not a failure of this setup. Some applications store data wherever their vendors choose; inventory and monitor instead of redirecting every system directory.
 
@@ -79,7 +80,25 @@ All eight should resolve to C:\Development, with matching active and configured 
 
 ## 03 · PC Control Center: complete button guide
 
-Launch it with the desktop shortcut **PC Control Center - Local**. Since 1.4.1 it opens the current version, through `PC Control Center.exe`, without a black terminal window. The application lives at `%LOCALAPPDATA%\SystemManagement\App` (a Git repository). **Settings → Create desktop shortcut** repairs or recreates the shortcut. If the dashboard ever fails to start, the launcher shows an error message instead of nothing. The previous version stays untouched at `%LOCALAPPDATA%\SystemManagement\PC-Control-Center-v1.2.0` as a fallback; start it with `Launch Dashboard.cmd` in that folder. Both versions share the same `Logs`, `Configuration` and `Inventory` folders. The dashboard uses native Windows Forms and PowerShell engines; there is no resident service or automatic cleanup.
+Open it with the **PC Control Center** icon on the desktop or in the Start menu. No black terminal window appears. The application is in `%LOCALAPPDATA%\SystemManagement\App`; settings, reports and logs are in the folders beside it. **Settings → Create desktop shortcut** creates or repairs the icon. If the app ever fails to start, an error message says why. It uses native Windows Forms and PowerShell; there is no resident service or automatic cleanup.
+
+### Set up on a new PC
+
+1. Double-click **PC-Control-Center-Setup** and click **Install**. No administrator rights are needed. If Windows says *Windows protected your PC*, click **More info**, then **Run anyway**, but only when you got the file from someone you trust.
+2. **If something is missing,** a window says what it is and what it is for. The only thing that can be missing is Microsoft's **App Installer** (winget), which the Apps and Updates pages need. **Install and open** downloads it from Microsoft, checks Microsoft's signature, installs it for your account and opens the app. **Open without it** opens the app right away; the other pages work. **Do not ask again** stops the question.
+3. Choose a **profile** in the welcome window. It fills in the other choices:
+
+| Profile | For | What it does |
+|---|---|---|
+| Everyday use (recommended) | Most people | Simple pages only. Creates no extra folders |
+| Small laptop (little storage) | Drives of 64 to 256 GB | The same, and warns about low space at 10% or 10 GB instead of 15% or 30 GB |
+| Developer | People who write code | All pages, dark look, a folder for projects (`C:\Development` unless you choose another), and a warning below 15% or 50 GB |
+
+4. Click **Finish**. The first storage check only looks.
+
+**Your own profile.** Settings → **Save profile...** writes your choices to a file. On another PC, choose it in the welcome window (**Use a profile file...**) or with Settings → **Load profile...**. A profile holds the look, advanced pages, the update check, the space warnings, the number of days before a project counts as inactive, and the development folder. It never holds your external drive, history or program list, and loading one runs nothing.
+
+**Update:** close the app and open the newer setup file; settings and reports are kept. **Remove:** Windows Settings → Apps → Installed apps → PC Control Center. It asks whether to keep your settings and reports; archive records are always kept.
 
 ### Finding your way around
 
@@ -101,7 +120,7 @@ Home is your dashboard. Nothing on it changes your PC.
 |---|---|
 | Status banner (top) | One plain sentence about your PC (*Your PC is in good shape*, *A few things are worth a look*, *Something needs your attention*) and one button for the best next step |
 | Free space on C: | Free space now. Green = healthy, amber = under 20% or 60 GB free, red = under 10% or 25 GB free |
-| External drive | Whether the registered Seagate is connected, and its free space. *Not set up* means: register it in Settings |
+| External drive | Whether the registered drive is connected, and its free space. *Not set up* means: register it in Settings |
 | Projects | Number of projects from the last project scan, total size, and how many have uncommitted or unpushed Git work |
 | Last storage check | How long ago the last storage check ran, and how much C: grew or shrank since the one before |
 | Drives | Ring charts of used space on C: and D: (grey "Offline" when D: is disconnected: offline never means empty) |
@@ -167,13 +186,15 @@ Run a storage check before and after a major installation or cleanup. A complete
 
 | Button | What it does |
 |---|---|
-| Register connected drive | Records the connected D: volume's identity (volume GUID + serial number). Afterwards any other device that receives D: is treated as offline. Required before archiving. If Home says the Seagate is connected under another letter, assign D: in Disk Management: the application never trusts a different letter |
+| Register connected drive | Records the connected D: volume's identity (volume GUID + serial number). Afterwards any other device that receives D: is treated as offline. Required before archiving. If Home says the drive is connected under another letter, assign D: in Disk Management: the application never trusts a different letter |
 | Open archive folder | Opens D:\Development\ArchivedProjects |
 | Show advanced pages | Shows or hides History, Developer, Dev tools, System and Activity in the sidebar |
 | Light / Dark | Chooses the theme |
 | Create desktop shortcut | Creates or replaces a shortcut after approval |
-| Import old D: history | Copies historical records from D:\SystemManagement to C: without deleting originals |
-| Run self-test | Runs the application's automated tests (temporary folders only; never touches your data or D:). The result appears in Activity |
+| Run setup again | Opens the welcome window again. *Keep my current choices* changes only what you change |
+| Open setup guide | Opens the step-by-step guide for new users |
+| Save profile... / Load profile... | Saves your choices to a file, or uses the choices from one (see **Set up on a new PC**) |
+| Run self-test | Only in the development copy: runs the application's automated tests in temporary folders |
 | Tidy old storage checks | Every storage check is about 8 MB. This keeps your 10 newest checks, the very first one (the baseline) and any you gave a name, and removes the rest after you confirm. Unfinished checks older than a day are removed too. Only stored scan results are deleted; no file on your PC is touched |
 | Start with Windows | Opens the app when you sign in to this PC, minimized: click its taskbar button to show it. Off until you tick it. The entry also appears on the **Startup** page; switching it off there unticks this box |
 | Update check | Switches the automatic check for new versions on or off (on by default; see **Updates**) |
@@ -400,7 +421,7 @@ For sign-in entries, **Turn off selected** and **Turn on selected** work like th
 | Scan projects | Read-only. Measures each project and records type (Python, Node.js with npm/pnpm/yarn, .NET, Java, Unity with editor version, Rust, Go, CMake), Git branch and state (changed, untracked, unpushed, stashes, no upstream), and size split into source, dependencies/generated folders and Git history. Results are cached in `Logs\Projects\ProjectIndex.json` |
 | Open folder / Open in VS Code | Opens the selected project |
 | Details | Shows the full breakdown: each dependency folder and its size, credential/database-like files, links, long paths, last activity |
-| New local folder | Creates an empty named folder under C:\Development\ActiveProjects (no framework, no Git) |
+| New local folder | Creates an empty named folder in your projects folder (no framework, no Git) |
 | Restore dependencies | Runs the project's own locked restore: `uv sync --locked` (uv.lock), `pnpm install --frozen-lockfile` (pnpm-lock.yaml) or `npm ci` (package-lock.json). C: projects only. Package scripts can execute code: trusted projects only |
 | Archive to external drive... | Two steps. First a read-only **preflight** shows what will be copied and every warning (uncommitted work, unpushed commits, no remote, credential files, excluded dependencies). Then, after you confirm, every file is copied to a staging folder on D: while computing SHA-256, re-read and verified, and the folder is renamed into `D:\Development\ArchivedProjects`. **The project on C: is not modified** |
 | Remove local copy... | Only for a *Verified* archive. You must type the project name. Re-verifies the whole archive, renames the C: folder (this fails if any program is using it), re-hashes every local file against the archive, then deletes the local copy permanently. Any difference: the folder is renamed back and nothing is deleted |
@@ -411,7 +432,7 @@ For sign-in entries, **Turn off selected** and **Turn on selected** work like th
 
 Archiving can optionally **leave out regeneratable dependency folders** (node_modules, .venv, Unity Library), but only when the project has a lockfile. pnpm projects normally need this, because their node_modules contain links, which are never archived. These folders are not in the archive; after restoring, use **Restore dependencies**.
 
-Before **Remove local copy**, close VS Code, terminals, dev servers and Unity for that project. For the strongest guarantee, safely eject and reconnect the Seagate after archiving, so verification reads the archive from the disk rather than the Windows cache. Not copied: NTFS permissions, alternate data streams, folder timestamps. EFS-encrypted files would be stored decrypted on D:.
+Before **Remove local copy**, close VS Code, terminals, dev servers and Unity for that project. For the strongest guarantee, safely eject and reconnect the external drive after archiving, so verification reads the archive from the disk rather than the Windows cache. Not copied: NTFS permissions, alternate data streams, folder timestamps. EFS-encrypted files would be stored decrypted on D:.
 
 ### Dev tools
 
@@ -469,7 +490,7 @@ The **Help** tab shows this handbook. Search filters sections that contain every
 | `Logs\Projects` | Project scan cache (ProjectIndex.json) |
 | `Archives` | One record per project archive: Manifest.json and Files.tsv (every file's size, time and SHA-256). Keep these: they are what makes verification and restore possible |
 | `Configuration`, `Inventory` | Storage configuration (including Settings.json with the registered drive) and original inventory |
-| `App` | The application itself (Git repository). `PC-Control-Center-v1.2.0` is the untouched previous version |
+| `App` | The application itself |
 
 Not yet implemented (see `App\ROADMAP.md`): full development package manager and full scheduled scans. Dev storage, cache clean-up, duplicate finder, health check, automatic quick checks and the report-only leftover finder exist since 1.6.0.
 
@@ -540,8 +561,8 @@ Run a new audit; inspect leftover folders rather than deleting them automaticall
 | PowerShell 7 | Microsoft.PowerShell |
 | 7-Zip | 7zip.7zip |
 | Steam | Valve.Steam |
-| Unity Hub (not initially installed) | Unity.UnityHub |
-| Docker Desktop (not initially installed) | Docker.DockerDesktop |
+| Unity Hub | Unity.UnityHub |
+| Docker Desktop | Docker.DockerDesktop |
 
 Brave and hardware drivers are already configured. Never install a second copy just to follow this guide. Keep GPU/chipset drivers current using their official vendor sources.
 
@@ -679,7 +700,7 @@ pnpm.cmd --version
 pnpm.cmd store path
 ```
 
-Expected npm prefix: C:\Development\Environments\npm-global. The only intentional global npm package initially installed was pnpm. Frameworks and project libraries belong in the project. Use a global install only for a trusted, deliberately shared CLI. The `.cmd` suffix avoids PowerShell selecting a blocked `.ps1` launcher. Do not globally allow every package lifecycle script to fix a warning.
+Expected npm prefix: C:\Development\Environments\npm-global. Frameworks and project libraries belong in the project. Use a global install only for a trusted, deliberately shared CLI. The `.cmd` suffix avoids PowerShell selecting a blocked `.ps1` launcher. Do not globally allow every package lifecycle script to fix a warning.
 
 ### Cleanup JavaScript storage
 
@@ -751,7 +772,7 @@ Install Unity Hub through Software with ID `Unity.UnityHub` after verifying it. 
 
 ### WSL and Docker
 
-WSL 3.0.5 is installed; virtualization errors disappeared after preparation. No Linux distro was initially installed, and Docker Desktop was intentionally not installed. Use these inspection commands before adding either:
+Use these inspection commands before adding either:
 
 ```powershell
 wsl --status
@@ -787,11 +808,11 @@ Hugging Face model/cache data uses your configured HF_HOME when the tool honors 
 
 ## 09 · Archive, restore and back up projects
 
-**Preferred from v1.3.0: the Project Manager** (section 03 → Projects). One-time setup: connect the Seagate and click Settings → **Register connected drive**. Then:
+**Preferred from v1.3.0: the Project Manager** (section 03 → Projects). One-time setup: connect the external drive and click Settings → **Register connected drive**. Then:
 
 1. Projects → **Scan projects**; select the project (Location *Active (C:)*).
 2. **Archive to external drive...** → read the preflight (uncommitted work, unpushed commits, credential files) → confirm. Wait for *SUCCEEDED*: the archive is copied and SHA-256-verified, and C: is unchanged.
-3. Optional: safely eject and reconnect the Seagate.
+3. Optional: safely eject and reconnect the external drive.
 4. Show: **Archives** → select it → **Remove local copy...** → type the project name. The local copy is deleted only after the archive and the local files are re-verified.
 5. To bring it back: Show: Archives → **Copy / restore to C:...**, then **Restore dependencies**.
 
@@ -799,7 +820,7 @@ Still close editors, servers, Unity and other applications that might write to t
 
 The manual procedure below remains valid for anything the application refuses (for example, projects containing links outside dependency folders):
 
-1. Connect the Seagate, verify the label and drive, and create a new destination folder under `D:\Development\ArchivedProjects`.
+1. Connect the external drive, verify the label and drive, and create a new destination folder under `D:\Development\ArchivedProjects`.
 2. Copy (do not cut) the project from C: to a unique archive destination. For a full Windows copy, use the example below. It excludes junctions; projects that rely on links need extra review. Do not copy actively changing files. Do not use /MIR, /MOVE or /PURGE.
 3. Compare counts and sizes, verify important files or hashes, inspect the copy, and test that source/lockfiles/unique data are intact. A successful copy exit status alone is not proof of a complete backup. Preserve a second independent copy of irreplaceable files.
 4. Only after verification and your explicit decision, remove the old C: project through Explorer. You may first remove regeneratable dependency folders using the normal cleanup workflow to save space; do not omit unknown directories just because they are large.
@@ -811,13 +832,13 @@ $src = 'C:\Development\ActiveProjects\MyProject'
 $dst = 'D:\Development\ArchivedProjects\MyProject-2026-12-02'
 if (-not (Test-Path -LiteralPath $src -PathType Container)) { throw 'Source missing' }
 $v = Get-Volume -DriveLetter D -ErrorAction Stop
-if ($v.FileSystemLabel -ne 'Seagate') { throw 'Check external drive identity' }
+if ($v.FileSystemLabel -ne 'YOUR-DRIVE-NAME') { throw 'Check external drive identity' }
 if (Test-Path -LiteralPath $dst) { throw 'Choose a new archive destination' }
 robocopy $src $dst /E /XJ /SL /R:2 /W:2
 if ($LASTEXITCODE -ge 8) { throw 'Copy reported failures; keep source intact' }
 ```
 
-This copies files, not a complete guarantee of metadata, junction contents or backup integrity. /SL copies symbolic links as links, so review their targets and portability. The volume label check is not a unique identity check; visually verify the Seagate before running. Never delete the source automatically based on this code. For individual important files, `Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\path\file'` and the corresponding D: copy should match.
+This copies files, not a complete guarantee of metadata, junction contents or backup integrity. /SL copies symbolic links as links, so review their targets and portability. The volume label check is not a unique identity check; visually verify the drive before running. Never delete the source automatically based on this code. For individual important files, `Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\path\file'` and the corresponding D: copy should match.
 
 GitHub is a backup of pushed commits, not all files. Use versioned external backups and a separate independent backup for personal photos or other data that lives exclusively on D:. Disconnect the external drive safely when finished. Do not store plaintext password CSVs; use a password manager or encrypted backup for credentials.
 
@@ -953,9 +974,10 @@ SAFETY
 | README with large items and folders | Feeds **Measure dev storage** and the cache clean-up previews, and tells you how to remove it all later |
 
 **A habit that pairs with it:** run a storage check before a big AI session and another after it. **Compare the last two checks** then shows exactly what the session added.
+
 ## 13 · Reference links and version notes
 
-This handbook is based on your verified PowerShell outputs, the original storage report and the inspected PC Control Center v1.2.0 archive; section 03 and 09 were updated for v1.3.0 together with the application. Your successful offline test was reported in conversation. It is not a live system inventory and the guide has not executed commands on your PC. Installation options and later Claude features can change. Run the relevant tool's `--help` and inspect official documentation if commands differ.
+This handbook is a general guide, not a live inventory of your PC. Installation options and later Claude features can change. Run the relevant tool's `--help` and inspect official documentation if commands differ.
 
 - [Microsoft WinGet documentation](https://learn.microsoft.com/en-us/windows/package-manager/winget/)
 - [uv project guide](https://docs.astral.sh/uv/guides/projects/) and [locking/syncing](https://docs.astral.sh/uv/concepts/projects/sync/)

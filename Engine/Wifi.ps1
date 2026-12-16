@@ -2,7 +2,8 @@
 # Wi-Fi and network analysis. Read-only: it reads netsh output, pings and DNS lookups.
 # It never changes a setting, never scans ports and only looks at the PC's own subnet.
 # netsh output is translated by Windows, so parsing accepts English and Swedish labels and
-# falls back to the SHAPE of the value (a MAC address, a percentage, a number).
+# falls back to the SHAPE of the value (a MAC address, a percentage, a number) and the order of the
+# lines for every other display language.
 # ASCII-only on purpose (Swedish labels use regex escapes).
 
 function Split-NetshLine([string]$Line) {
@@ -25,11 +26,16 @@ function Get-WifiBand([string]$BandText, [int]$Channel) {
 # netsh wlan show interfaces  ->  one object per Wi-Fi interface.
 function ConvertFrom-WlanInterfaces([string]$Text) {
     $out = New-Object 'System.Collections.Generic.List[object]'
-    $cur = $null
+    $cur = $null; $newIf = { param($n) [ordered]@{ Name = $n; State = ''; Ssid = ''; Bssid = ''; Radio = ''; Auth = ''; Cipher = ''; Band = ''; Channel = 0; RxMbps = 0.0; TxMbps = 0.0; Signal = 0 } }
+    $p1 = ''; $p2 = ''; $hasGuid = $false
     foreach ($line in ($Text -split "`r?`n")) {
         $kv = Split-NetshLine $line
         if (-not $kv) { continue }
         $k = $kv.Key; $v = $kv.Value
+        # Name, Description, GUID: in a language whose word for Name is unknown, the GUID line marks the interface.
+        if ($v -match '(?i)^\{?[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}\}?$') { if (-not $cur -or $hasGuid) { if ($cur) { $out.Add($cur) }; $cur = & $newIf $p2 }; $hasGuid = $true; continue }
+        $p2 = $p1; $p1 = $v
+        if ($k -match '^(?i)(name|namn)$') { $hasGuid = $false }
         if ($k -match '^(?i)(name|namn)$') { if ($cur) { $out.Add($cur) }; $cur = [ordered]@{ Name = $v; State = ''; Ssid = ''; Bssid = ''; Radio = ''; Auth = ''; Cipher = ''; Band = ''; Channel = 0; RxMbps = 0.0; TxMbps = 0.0; Signal = 0 }; continue }
         if (-not $cur) { continue }
         if ($k -match '^(?i)(state|tillst.nd)$') { $cur.State = $v }
@@ -43,32 +49,44 @@ function ConvertFrom-WlanInterfaces([string]$Text) {
         elseif ($k -match '(?i)(receive rate|mottagningshastighet)') { $cur.RxMbps = [double]::Parse(($v -replace ',', '.'), [Globalization.CultureInfo]::InvariantCulture) }
         elseif ($k -match '(?i)(transmit rate|.verf.ringshastighet|s.ndningshastighet)') { $cur.TxMbps = [double]::Parse(($v -replace ',', '.'), [Globalization.CultureInfo]::InvariantCulture) }
         elseif ($k -match '(?i)^signal') { $n = 0; if ([int]::TryParse(($v -replace '[^0-9]', ''), [ref]$n)) { $cur.Signal = $n } }
+        elseif ($v -match '^\d{1,3}\s*%$') { if (-not $cur.Signal) { $cur.Signal = [int]($v -replace '[^0-9]', '') } }
+        elseif ($v -match '(?i)^802\.11') { if (-not $cur.Radio) { $cur.Radio = $v } }
+        elseif ($v -match '(?i)^(WPA|WEP|OWE)') { if (-not $cur.Auth) { $cur.Auth = $v } }
+        elseif ($v -match '(?i)^(CCMP|GCMP|TKIP)') { if (-not $cur.Cipher) { $cur.Cipher = $v } }
+        elseif ($v -match '^\d([.,]\d)?\s*GHz') { if (-not $cur.Band) { $cur.Band = $v } }
+        elseif ($k -match '(?i)\(M' -and $v -match '^\d+([.,]\d+)?$') { $r = [double]::Parse(($v -replace ',', '.'), [Globalization.CultureInfo]::InvariantCulture); if (-not $cur.RxMbps) { $cur.RxMbps = $r } elseif (-not $cur.TxMbps) { $cur.TxMbps = $r } }
+        elseif ($v -match '^\d{1,3}$' -and -not $cur.Channel) { $cur.Channel = [int]$v }
     }
     if ($cur) { $out.Add($cur) }
-    foreach ($o in $out) { $o.Band = Get-WifiBand $o.Band $o.Channel }
+    # Only a connected interface has a BSSID, whatever Windows calls that state.
+    foreach ($o in $out) { $o.Band = Get-WifiBand $o.Band $o.Channel; if ($o.Bssid -and $o.State -notmatch '(?i)(connected|ansluten|fr.nkopplad)') { $o.State = 'connected' } }
     @($out | ForEach-Object { [pscustomobject]$_ })
 }
 
 # netsh wlan show networks mode=bssid  ->  one object per access point (BSSID).
 function ConvertFrom-WlanNetworks([string]$Text) {
     $out = New-Object 'System.Collections.Generic.List[object]'
-    $ssid = ''; $auth = ''; $enc = ''; $ap = $null
+    $ssid = ''; $auth = ''; $enc = ''; $ap = $null; $row = 0
     $flush = { if ($ap) { $ap.Band = Get-WifiBand $ap.BandText $ap.Channel; $out.Add([pscustomobject]@{ Ssid = $ap.Ssid; Auth = $ap.Auth; Encryption = $ap.Encryption; Bssid = $ap.Bssid; Signal = $ap.Signal; Radio = $ap.Radio; Band = $ap.Band; Channel = $ap.Channel }) } }
     foreach ($line in ($Text -split "`r?`n")) {
         $kv = Split-NetshLine $line
         if (-not $kv) { continue }
         $k = $kv.Key; $v = $kv.Value
-        if ($k -match '^(?i)SSID\s+\d+$') { & $flush; $ap = $null; $ssid = $v; $auth = ''; $enc = ''; continue }
+        if ($k -match '^(?i)SSID\s+\d+$') { & $flush; $ap = $null; $ssid = $v; $auth = ''; $enc = ''; $row = 0; continue }
         if ($k -match '^(?i)BSSID\s+\d+$') { & $flush; $ap = @{ Ssid = $ssid; Auth = $auth; Encryption = $enc; Bssid = $v; Signal = 0; Radio = ''; BandText = ''; Channel = 0; Band = '' }; continue }
         if (-not $ap) {
             if ($k -match '(?i)(authentication|autentisering)') { $auth = $v }
             elseif ($k -match '(?i)(encryption|kryptering|chiffer)') { $enc = $v }
+            else { $row++; if ($row -eq 2 -and -not $auth) { $auth = $v } elseif ($row -eq 3 -and -not $enc) { $enc = $v } }   # network type, security, encryption
             continue
         }
         if ($v -match '^\d{1,3}\s*%$') { $ap.Signal = [int]($v -replace '[^0-9]', ''); continue }
         if ($k -match '(?i)(radio type|radiotyp)') { $ap.Radio = $v }
         elseif ($k -match '^(?i)band$') { $ap.BandText = $v }
         elseif ($k -match '(?i)^(channel|kanal)$') { $n = 0; if ([int]::TryParse($v, [ref]$n)) { $ap.Channel = $n } }
+        elseif ($v -match '(?i)^802\.11') { $ap.Radio = $v }
+        elseif ($v -match '^\d([.,]\d)?\s*GHz') { $ap.BandText = $v }
+        elseif ($v -match '^\d{1,3}$' -and -not $ap.Channel) { $ap.Channel = [int]$v }
     }
     & $flush
     $out.ToArray()
@@ -129,7 +147,7 @@ function Get-WifiVerdict($Iface, $Advice) {
 function ConvertFrom-WlanProfileList([string]$Text) {
     $n = New-Object 'System.Collections.Generic.List[string]'
     foreach ($line in ($Text -split "`r?`n")) {
-        $m = [regex]::Match($line, '(?i)profil\w*\s*:\s*(.+?)\s*$')
+        $m = [regex]::Match($line, '(?i)(?:profil|perfil)[^:]*:\s*(.+?)\s*$')
         if ($m.Success -and $m.Groups[1].Value) { $n.Add($m.Groups[1].Value) }
     }
     $n.ToArray()
@@ -144,6 +162,8 @@ function ConvertFrom-WlanProfile([string]$Text) {
         if ($kv.Key -match '(?i)(^authentication|^autentisering)' -and -not $auth) { $auth = $kv.Value }
         elseif ($kv.Key -match '(?i)(^cipher|^chiffer|^kryptering)' -and -not $cipher) { $cipher = $kv.Value }
         elseif ($kv.Key -match '(?i)(connection mode|anslutningsl.ge)') { $auto = ($kv.Value -match '(?i)(auto|automatiskt)') }
+        elseif (-not $auth -and $kv.Value -match '(?i)^(WPA|WEP|OWE)') { $auth = $kv.Value }
+        elseif (-not $cipher -and $kv.Value -match '(?i)^(CCMP|GCMP|TKIP)') { $cipher = $kv.Value }
     }
     [pscustomobject]@{ Auth = $auth; Cipher = $cipher; AutoConnect = $auto }
 }
@@ -153,6 +173,8 @@ function Get-ProfileRisk([string]$Auth, [string]$Cipher, [bool]$Auto) {
     if ($Auth -match '(?i)wep' -or $Cipher -match '(?i)wep') { return @('Attention', 'WEP is broken and can be cracked in minutes.') }
     if ($Auth -match '(?i)(wpa-personal|^wpa$|wpa-enterprise)' -and $Auth -notmatch '(?i)wpa2|wpa3') { return @('Warning', 'Old WPA. Prefer WPA2 or WPA3.') }
     if ($Cipher -match '(?i)tkip') { return @('Warning', 'TKIP encryption is outdated. Prefer AES (CCMP).') }
+    # An open network has another name in other display languages: never call an unknown value safe.
+    if ($Auth -notmatch '(?i)(wpa|owe|sae|802\.1x)') { return @('Warning', 'The security type was not recognised. If you never typed a password for this network, it is open.') }
     @('OK', 'Reasonable security.')
 }
 

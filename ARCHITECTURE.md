@@ -39,6 +39,10 @@
 | `Engine\Problems.ps1`, `Engine\ProblemCatalog.ps1`, `Engine\ProblemSet.ps1`, `Engine\Check-Problems.ps1`, `Engine\Fix-Problems.ps1` | Fix problems page (1.17.0). `Problems.ps1`: facts cache, undo records, PATH and file helpers, scan and fix runner. `ProblemCatalog.ps1`: the fixed list of problems. `ProblemSet.ps1` loads both and what they need. The last two are the worker entry points (check only; fix or undo) |
 | `Engine\Updates.ps1`, `Engine\Check-Updates.ps1`, `Engine\Update-Selected.ps1` | Updates page (1.15.0): combined list of winget and package updates (`Get-AllUpdates`, cached in `Logs\Checks\Updates.json`), the quiet check's worker entry, and the worker entry that applies chosen ids. Batches per place: `Get-PackageBatchPlan` / `Invoke-PackageBatchUpdate` in `PackageActions.ps1` |
 | `Engine\Optimize-Windows.ps1` | One-time Windows debloat/privacy script (elevated, hidden; output shown in the app) |
+| `Engine\Profiles.ps1`, `Profiles\*.json` | Configuration profiles (1.18.0): checked, portable settings only; offered in the welcome window, saved and loaded in Settings |
+| `Engine\Requirements.ps1`, `Engine\Install-Requirement.ps1` | Start-up check for App Installer (winget) and its installation after consent: register, or download from Microsoft, check the signature, `Add-AppxPackage` |
+| `Engine\ShellLink.cs` | Unicode `.lnk` files, used by the app and the setup program |
+| `Launcher\Setup.cs`, `New-SharePackage.ps1` | The one-file setup program (the app is embedded as `payload.zip`) and the build of everything that is shared |
 | `Import-History.ps1` | Copies v1.0/1.1 history from `D:\SystemManagement` |
 | `Launcher\Launcher.cs`, `Launcher\Build-Launcher.ps1` | Build `PC Control Center.exe`, a Windows-subsystem launcher with no console window. It starts powershell.exe with CreateNoWindow and reports a failed start with a dialog and a log. Build output, not committed |
 

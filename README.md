@@ -1,8 +1,8 @@
 # PC Control Center
 
-Personal Windows 11 storage, software and project management. It has a native Windows Forms dashboard over PowerShell 5.1 engines. There is no service, no web server, no Node/Python dependency and no database.
+Storage, software and project management for Windows 10 (1809 or newer) and Windows 11. It has a native Windows Forms dashboard over PowerShell 5.1 engines. There is no service, no web server, no Node/Python dependency and no database.
 
-**Version:** 1.17.1. **User guide:** [Docs/Handbook.md](Docs/Handbook.md), also in the app's **Help** tab (F1).
+**Version:** 1.18.0. **New users:** [Docs/Setup-Guide.html](Docs/Setup-Guide.html). **User guide:** [Docs/Handbook.md](Docs/Handbook.md), also in the app's **Help** tab (F1).
 
 ## Run
 On the first start, a short setup window asks a few questions (all optional, all changeable in Settings). It appears only on a fresh install.
@@ -52,7 +52,15 @@ None to install. The app uses components that ship with Windows 11 (Windows Powe
 
 ## Sharing with other people
 
-Run `New-SharePackage.ps1` (right-click, Run with PowerShell, or `powershell -ExecutionPolicy Bypass -File New-SharePackage.ps1`). It creates `PC-Control-Center-<version>.zip` on the Desktop with code and docs only: none of your logs, archive records, settings or history. The other person unzips it so that the files sit in `%LOCALAPPDATA%\SystemManagement\App`, then double-clicks `Launch Dashboard.cmd`. Nothing needs installing. Their development folder defaults to `<system drive>\Development`; to change it, add `"DevRoot": "E:\Code"` to their `Configuration\Settings.json`. An external drive is optional and is only ever used after they register it in Settings.
+Run `powershell -ExecutionPolicy Bypass -File New-SharePackage.ps1`. It creates the folder `PC Control Center <version>` on the Desktop with:
+
+- `PC-Control-Center-Setup-<version>.exe`: give people this file. It installs to `%LOCALAPPDATA%\SystemManagement\App` for their account; a newer one updates it.
+- `PC-Control-Center-Portable-<version>.zip`: the same app without an installer. Unzip it anywhere and open `PC Control Center.exe`.
+- `Setup-Guide.html`: send it along.
+
+None of your logs, archive records, settings or history is included, and the build stops if it finds your user name, computer name or registered drive. To offer your own configuration profile to everyone, save it in Settings and put the file in `Profiles\` before building.
+
+The files are not signed, so Windows SmartScreen warns on first use and Smart App Control blocks them where it is on. A code-signing certificate is the only real fix.
 
 ## Documentation
 

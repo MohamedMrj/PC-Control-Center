@@ -46,6 +46,12 @@ These rules are mandatory. Each one names the mechanism that enforces it.
 | No security weakening | Never turns off or changes settings of Defender, firewall or updates. Fix problems only opens the Windows page for them, and can fetch new virus definitions and start a scan (a test checks the source). The execution-policy bypass applies to the dashboard's own processes only |
 | Administrator rights only when needed | Only Optimize-Windows, Find files' **Index protected folders too...** and the Scripts page entries marked A (each one UAC prompt, hidden elevated PowerShell whose output is read back into the app) and winget installers' own UAC prompts, all-users entries and services on the Startup page, and the fixes on Fix problems that say *Needs administrator permission* (one prompt for all ticked fixes) |
 
+## Setup and requirements (1.18.0)
+
+- The setup program writes only to `%LOCALAPPDATA%\SystemManagement`, the user's Start menu and desktop, and one entry in the user's list of installed apps. An update replaces `App\` only and puts the old version back if it fails. Uninstall keeps settings and reports unless you choose otherwise, and always keeps archive records.
+- App Installer is downloaded only after a click, only from Microsoft's addresses, and is installed only when Windows confirms a valid Microsoft signature.
+- A configuration profile is data: unknown keys are ignored, values are checked, and nothing in it is run.
+
 ## Known limitations
 
 - Archives do not copy NTFS ACLs, alternate data streams or folder timestamps. EFS-encrypted files are stored decrypted on D:. D: itself is not encrypted.
